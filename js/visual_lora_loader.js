@@ -6,7 +6,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { createPresetsModal, openSavePresetDialog, openResetToPresetDialog, getLoadedPresetName, setLoadedPresetName } from "./naiba_preset_utils.js";
-import { createCurveEntryButton, openLoraCurvePopup, closeLoraCurvePopup } from "./lora_curve_popup.js";
+import { createCurveEntryButton, openLoraCurvePopup, closeLoraCurvePopup, normalizeSchedule } from "./lora_curve_popup.js";
 
 // ========== 颜色常量 ==========
 const COLORS = {
@@ -2124,44 +2124,95 @@ app.registerExtension({
                         commitLoraData(loraData, false);
                     });
 
-                    // 按步曲线启用时给固定 M 输入框一个弱提示：实际强度由调度决定
                     const mInputEl = mWrap.querySelector("input");
-                    const syncScheduleHint = (schedule) => {
-                        if (!mInputEl) return;
-                        const curveEnabled = schedule?.enabled === true;
-                        mInputEl.title = curveEnabled
-                            ? "按步曲线已启用：执行端按采样步变化 M 强度，这里的固定值仅作回退/参考"
-                            : "固定 M 强度（未启用按步曲线时生效）";
-                        mInputEl.style.borderColor = curveEnabled ? "#4a6f9f" : COLORS.border;
-                        mInputEl.style.background = curveEnabled
-                            ? "rgba(78, 163, 232, 0.10)"
-                            : COLORS.inputBg;
-                    };
-                    syncScheduleHint(lora.strength_schedule);
 
-                    // M 左侧的曲线入口：点击打开按步强度面板（数据写入 lora_data.strength_schedule）
+                    // M 字符右侧、数值框左侧的模式入口：与输入框同宽同高（42x20）
+                    // 点击入口 = 曲线模式并打开面板；点击数值框 = 常值模式；
+                    // 非当前模式的一侧置灰，但仍可点击切回。
                     const curveBtn = createCurveEntryButton(
                         lora.strength_schedule,
-                        lora.strength_model ?? 1.0
+                        lora.strength_model ?? 1.0,
+                        { width: 42, height: 20 }
                     );
+                    if (mInputEl) mWrap.insertBefore(curveBtn.el, mInputEl);
+
+                    const normalizeRowSchedule = () =>
+                        normalizeSchedule(lora.strength_schedule, lora.strength_model ?? 1.0);
+
+                    const applyModeUI = (schedule) => {
+                        const curveActive = schedule?.enabled === true;
+                        curveBtn.el.style.opacity = curveActive ? "1" : "0.45";
+                        curveBtn.el.style.filter = curveActive ? "none" : "grayscale(1)";
+                        curveBtn.el.title = curveActive
+                            ? "曲线模式：点击打开按步强度面板"
+                            : "常值模式：点击切换到曲线模式并编辑曲线";
+                        if (!mInputEl) return;
+                        mInputEl.style.opacity = curveActive ? "0.45" : "1";
+                        mInputEl.style.color = curveActive ? "#7d8798" : COLORS.text;
+                        mInputEl.style.background = curveActive
+                            ? "rgba(10, 15, 30, 0.55)"
+                            : COLORS.inputBg;
+                        mInputEl.style.borderColor = COLORS.border;
+                        mInputEl.style.cursor = curveActive ? "pointer" : "text";
+                        mInputEl.title = curveActive
+                            ? "当前为曲线模式，M 强度由曲线决定；点击切回常值模式"
+                            : "常值模式：固定 M 强度（点击曲线入口切换）";
+                    };
+
+                    const switchToCurveMode = () => {
+                        const schedule = normalizeRowSchedule();
+                        if (!schedule.enabled) {
+                            schedule.enabled = true;
+                            lora.strength_schedule = schedule;
+                            curveBtn.update(schedule);
+                            applyModeUI(schedule);
+                            commitLoraData(loraData, false);
+                        }
+                        return schedule;
+                    };
+
+                    const switchToConstantMode = () => {
+                        const schedule = lora.strength_schedule;
+                        if (schedule && schedule.enabled === true) {
+                            const next = normalizeRowSchedule();
+                            next.enabled = false;
+                            lora.strength_schedule = next;
+                            curveBtn.update(next);
+                            applyModeUI(next);
+                            commitLoraData(loraData, false);
+                        } else {
+                            applyModeUI(schedule);
+                        }
+                        // 常值模式下曲线面板没有意义，切换到常值即收起
+                        closeLoraCurvePopup();
+                    };
+
                     curveBtn.el.addEventListener("click", (event) => {
                         event.preventDefault();
                         event.stopPropagation();
+                        const schedule = switchToCurveMode();
                         openLoraCurvePopup({
                             anchor: curveBtn.el,
                             loraName: String(lora.name || "").replace(/\\/g, "/"),
-                            schedule: lora.strength_schedule,
+                            schedule,
                             fallbackStrength: lora.strength_model ?? 1.0,
                             onChange: (nextSchedule) => {
                                 lora.strength_schedule = nextSchedule;
                                 curveBtn.update(nextSchedule);
-                                syncScheduleHint(nextSchedule);
+                                applyModeUI(nextSchedule);
                                 commitLoraData(loraData, false);
                             },
                         });
                     });
 
-                    row.appendChild(curveBtn.el);
+                    if (mInputEl) {
+                        // focus 覆盖鼠标点击与键盘 Tab 两条路径：进入常值模式后才可编辑
+                        mInputEl.addEventListener("focus", switchToConstantMode);
+                        mInputEl.addEventListener("click", switchToConstantMode);
+                    }
+
+                    applyModeUI(lora.strength_schedule);
+
                     row.appendChild(mWrap);
                     row.appendChild(cWrap);
 

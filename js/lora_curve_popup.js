@@ -1,10 +1,10 @@
 /**
  * Visual LoRA Loader — 按步强度曲线弹窗（纯前端迭代）
  *
- * 给每个已选 LoRA 维护一份按步强度调度配置，入口是节点已选行里 M 输入框
- * 左侧的小曲线按钮。面板选项对齐 psl_comfyui_utilities 的
- * LoRA Step Schedule (Bypass)：开始强度 / 结束强度 / 曲线 / 曲线点数 /
- * 强度列表，下方是可拖动的曲线图。
+ * 给每个已选 LoRA 维护一份按步强度调度配置，入口是节点已选行里 M 字符
+ * 右侧的小曲线缩略图（点击切到曲线模式并打开面板；点击数值框切回常值模式）。
+ * 面板选项对齐 psl_comfyui_utilities 的 LoRA Step Schedule (Bypass)：
+ * 开始强度 / 结束强度 / 曲线 / 曲线点数 / 强度列表，下方是可拖动的曲线图。
  *
  * 配置保存在 lora_data 每项的 `strength_schedule` 字段里：
  *   {
@@ -31,7 +31,7 @@ const MAX_POINTS = 200;
 
 // 构建标记：刷新页面后可在控制台确认模块确实重新加载（排查前端缓存用）
 if (typeof window !== "undefined") {
-    window.__NAIBA_LORA_CURVE_BUILD__ = "2026-12-05.2";
+    window.__NAIBA_LORA_CURVE_BUILD__ = "2026-12-05.3";
 }
 
 export const CURVE_OPTIONS = [
@@ -218,7 +218,7 @@ function injectStyles() {
         }
         .naiba-lsc-header {
             display: flex;
-            align-items: flex-start;
+            align-items: center;
             gap: 8px;
             padding: 10px 12px;
             background: #16213e;
@@ -241,6 +241,22 @@ function injectStyles() {
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+        }
+        .naiba-lsc-badge {
+            flex: 0 0 auto;
+            padding: 2px 7px;
+            border-radius: 9px;
+            border: 1px solid #4a6f9f;
+            background: rgba(78, 163, 232, 0.16);
+            color: #a9d8ff;
+            font-size: 10px;
+            line-height: 1.3;
+            white-space: nowrap;
+        }
+        .naiba-lsc-badge.off {
+            border-color: #2a3a5c;
+            background: rgba(255, 255, 255, 0.04);
+            color: #8a94a8;
         }
         .naiba-lsc-close {
             flex: 0 0 auto;
@@ -296,49 +312,6 @@ function injectStyles() {
         }
         .naiba-lsc-input:focus { border-color: #5b7bb5; }
         .naiba-lsc-input::placeholder { color: #5a657a; }
-        .naiba-lsc-toggle-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            padding: 6px 8px;
-            background: #0f1729;
-            border: 1px solid #24314d;
-            border-radius: 6px;
-        }
-        .naiba-lsc-toggle-text {
-            display: flex;
-            align-items: baseline;
-            gap: 8px;
-            min-width: 0;
-        }
-        .naiba-lsc-toggle-state {
-            color: #6f7b90;
-            font-size: 10px;
-            white-space: nowrap;
-        }
-        .naiba-lsc-switch {
-            position: relative;
-            flex: 0 0 auto;
-            width: 34px;
-            height: 18px;
-            border-radius: 9px;
-            background: #3a4358;
-            cursor: pointer;
-            transition: background 0.2s;
-        }
-        .naiba-lsc-switch.on { background: #2d6a4f; }
-        .naiba-lsc-knob {
-            position: absolute;
-            top: 2px;
-            left: 2px;
-            width: 14px;
-            height: 14px;
-            border-radius: 50%;
-            background: #fff;
-            transition: left 0.2s;
-        }
-        .naiba-lsc-switch.on .naiba-lsc-knob { left: 18px; }
         .naiba-lsc-chartbar {
             display: flex;
             align-items: center;
@@ -372,7 +345,7 @@ function injectStyles() {
         .naiba-lsc-btn.danger { background: #6e3a3a; border-color: #8a4a4a; }
         .naiba-lsc-canvas {
             width: 100%;
-            height: 170px;
+            height: 180px;
             display: block;
             background: #0d1322;
             border: 1px solid #26324a;
@@ -398,13 +371,13 @@ function injectStyles() {
 }
 
 /* ------------------------------------------------------------------ */
-/*  行内入口按钮（M 左侧的小曲线图标）                                  */
+/*  行内入口按钮（M 右侧、数值框左侧的小曲线缩略图）                    */
 /* ------------------------------------------------------------------ */
 
-function paintMiniCurve(canvas, schedule, fallbackStrength) {
+function paintMiniCurve(canvas, schedule, fallbackStrength, cssWidth = 18, cssHeight = 16) {
     const dpr = window.devicePixelRatio || 1;
-    const width = 18;
-    const height = 16;
+    const width = Math.max(6, Number(cssWidth) || 18);
+    const height = Math.max(6, Number(cssHeight) || 16);
     const pixelW = Math.max(1, Math.round(width * dpr));
     const pixelH = Math.max(1, Math.round(height * dpr));
     if (canvas.width !== pixelW || canvas.height !== pixelH) {
@@ -416,12 +389,13 @@ function paintMiniCurve(canvas, schedule, fallbackStrength) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const resolved = resolveSchedule(normalizeSchedule(schedule, fallbackStrength));
+    const normalized = normalizeSchedule(schedule, fallbackStrength);
+    const resolved = resolveSchedule(normalized);
     const values = resolved.values.length ? resolved.values : resolved.reference;
     if (!values.length) return;
 
     // 点太多时抽稀，避免小图标里挤成一团
-    const maxPoints = 40;
+    const maxPoints = 60;
     const step = Math.max(1, Math.ceil(values.length / maxPoints));
     const sampled = [];
     for (let i = 0; i < values.length; i += step) sampled.push(values[i]);
@@ -462,7 +436,25 @@ function paintMiniCurve(canvas, schedule, fallbackStrength) {
 
     let stroke = "#7b8798";
     if (resolved.error) stroke = "#e07a7a";
-    else if (normalizeSchedule(schedule, fallbackStrength).enabled) stroke = "#7fc4ff";
+    else if (normalized.enabled) stroke = "#7fc4ff";
+
+    // 启用时给曲线下方补一层淡填充，让入口更像"迷你曲线图"
+    if (normalized.enabled && !resolved.error && sampled.length > 1) {
+        ctx.save();
+        ctx.beginPath();
+        sampled.forEach((value, index) => {
+            const x = xFor(index);
+            const y = yFor(value);
+            if (index === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        });
+        ctx.lineTo(xFor(sampled.length - 1), pad + plotH);
+        ctx.lineTo(xFor(0), pad + plotH);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(78, 163, 232, 0.16)";
+        ctx.fill();
+        ctx.restore();
+    }
 
     ctx.beginPath();
     ctx.strokeStyle = stroke;
@@ -477,8 +469,7 @@ function paintMiniCurve(canvas, schedule, fallbackStrength) {
     ctx.stroke();
 
     // 首尾点：启用时高亮，未启用时保持暗色
-    const enabled = normalizeSchedule(schedule, fallbackStrength).enabled;
-    ctx.fillStyle = resolved.error ? "#e07a7a" : enabled ? "#a9d8ff" : "#6b7688";
+    ctx.fillStyle = resolved.error ? "#e07a7a" : normalized.enabled ? "#a9d8ff" : "#6b7688";
     for (const index of [0, sampled.length - 1]) {
         if (index < 0) continue;
         ctx.beginPath();
@@ -491,25 +482,29 @@ function paintMiniCurve(canvas, schedule, fallbackStrength) {
  * 创建行内曲线入口按钮。
  * @param {object} schedule 当前 LoRA 的 strength_schedule（可为 undefined）
  * @param {number} fallbackStrength 固定 M 权重（未启用曲线时的回退值）
+ * @param {object} [options] { width, height } 外框 CSS 尺寸，默认 20x18
  */
-export function createCurveEntryButton(schedule, fallbackStrength = 1) {
+export function createCurveEntryButton(schedule, fallbackStrength = 1, options = {}) {
+    const width = Math.max(18, Number(options.width) || 20);
+    const height = Math.max(16, Number(options.height) || 18);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "naiba-lsc-entry";
     button.style.cssText = `
-        flex:0 0 auto;width:20px;height:18px;padding:0;margin:0;
+        flex:0 0 auto;width:${width}px;height:${height}px;padding:0;margin:0;
         display:flex;align-items:center;justify-content:center;
         background:#0f1729;border:1px solid #2a3a5c;border-radius:3px;
-        cursor:pointer;box-sizing:border-box;line-height:1;
+        cursor:pointer;box-sizing:border-box;line-height:1;transition:opacity 0.15s, filter 0.15s;
     `;
     const canvas = document.createElement("canvas");
-    canvas.style.cssText = "width:18px;height:16px;display:block;pointer-events:none;";
+    canvas.style.cssText =
+        `width:${width - 2}px;height:${height - 2}px;display:block;pointer-events:none;`;
     button.appendChild(canvas);
 
     let current = normalizeSchedule(schedule, fallbackStrength);
 
     const refresh = () => {
-        paintMiniCurve(canvas, current, fallbackStrength);
+        paintMiniCurve(canvas, current, fallbackStrength, width - 2, height - 2);
         const enabled = current.enabled === true;
         const resolved = resolveSchedule(current);
         button.style.borderColor = enabled ? "#4a6f9f" : "#2a3a5c";
@@ -677,47 +672,30 @@ export function openLoraCurvePopup({
         closeLoraCurvePopup();
     });
 
-    header.append(heading, closeBtn);
+    // 模式由行内「曲线 / 常值」切换控制，面板只负责编辑曲线，不再放重复的启用开关
+    const modeBadge = document.createElement("span");
+    modeBadge.className = "naiba-lsc-badge";
+    modeBadge.textContent = "曲线模式";
+
+    header.append(heading, modeBadge, closeBtn);
 
     const body = document.createElement("div");
     body.className = "naiba-lsc-body";
-
-    /* ---------- 启用开关 ---------- */
-    const toggleRow = document.createElement("div");
-    toggleRow.className = "naiba-lsc-toggle-row";
-    const toggleText = document.createElement("div");
-    toggleText.className = "naiba-lsc-toggle-text";
-    const toggleLabel = document.createElement("span");
-    toggleLabel.className = "naiba-lsc-label";
-    toggleLabel.textContent = "启用按步强度曲线";
-    toggleLabel.title = "启用后，执行端按采样步变化该 LoRA 的 M 强度；关闭时沿用固定 M 值";
-    const toggleState = document.createElement("span");
-    toggleState.className = "naiba-lsc-toggle-state";
-    toggleText.append(toggleLabel, toggleState);
-    const toggleSwitch = document.createElement("div");
-    toggleSwitch.className = "naiba-lsc-switch";
-    toggleSwitch.setAttribute("role", "switch");
-    toggleSwitch.tabIndex = 0;
-    toggleSwitch.title = "点击切换启用状态";
-    const toggleKnob = document.createElement("div");
-    toggleKnob.className = "naiba-lsc-knob";
-    toggleSwitch.appendChild(toggleKnob);
-    toggleRow.append(toggleText, toggleSwitch);
 
     /* ---------- 数值字段 ---------- */
     const startInput = makeNumberInput({
         value: trimNumber(state.start_strength),
         min: MIN_STRENGTH,
         max: MAX_STRENGTH,
-        step: 0.01,
-        title: "曲线第一个点的强度（手动列表非空时仅用于参考曲线）",
+        step: 0.05,
+        title: "曲线第一个点的强度（手动列表非空时仅用于参考曲线）；滚轮步长 0.05",
     });
     const endInput = makeNumberInput({
         value: trimNumber(state.end_strength),
         min: MIN_STRENGTH,
         max: MAX_STRENGTH,
-        step: 0.01,
-        title: "曲线最后一个点的强度（手动列表非空时仅用于参考曲线）",
+        step: 0.05,
+        title: "曲线最后一个点的强度（手动列表非空时仅用于参考曲线）；滚轮步长 0.05",
     });
     const curveSelect = document.createElement("select");
     curveSelect.className = "naiba-lsc-input";
@@ -776,12 +754,12 @@ export function openLoraCurvePopup({
 
     const canvas = document.createElement("canvas");
     canvas.className = "naiba-lsc-canvas";
-    canvas.title = "拖动圆点调整该调度点的强度；可用「曲线生成」或「清空」重置";
+    canvas.title = "悬浮显示点序号与强度；拖动圆点或滚轮（±0.05）调整强度";
     const ctx = canvas.getContext("2d");
 
     const hint = document.createElement("div");
     hint.className = "naiba-lsc-hint";
-    hint.textContent = "拖动圆点改强度 · 步数多于列表时末尾保持，少于列表时取前缀";
+    hint.textContent = "悬浮读数 · 拖动/滚轮 ±0.05 改强度 · 步数多则末尾保持，少则取前缀";
 
     const footnote = document.createElement("div");
     footnote.className = "naiba-lsc-footnote";
@@ -790,7 +768,6 @@ export function openLoraCurvePopup({
         + "曲线数据随工作流/预设保存，当前为前端预览；执行端接入后生效";
 
     body.append(
-        toggleRow,
         row1,
         row2,
         listRow,
@@ -819,11 +796,9 @@ export function openLoraCurvePopup({
         }
     };
 
-    const paintToggle = () => {
-        toggleSwitch.classList.toggle("on", state.enabled);
-        toggleSwitch.setAttribute("aria-checked", state.enabled ? "true" : "false");
-        toggleState.textContent = state.enabled ? "已启用" : "未启用";
-        toggleState.style.color = state.enabled ? "#7fce9a" : "#6f7b90";
+    const paintModeBadge = () => {
+        modeBadge.textContent = state.enabled ? "曲线模式" : "未启用";
+        modeBadge.classList.toggle("off", !state.enabled);
     };
 
     /* ---------- 画布 ---------- */
@@ -832,7 +807,7 @@ export function openLoraCurvePopup({
         const height = Math.max(1, canvas.clientHeight);
         const left = 38;
         const right = 12;
-        const top = 12;
+        const top = 26;
         const bottom = 20;
         return {
             width,
@@ -871,19 +846,24 @@ export function openLoraCurvePopup({
         };
     }
 
-    function hitTest(x, y, values, range, geo) {
-        if (!values.length) return -1;
-        let best = -1;
-        let bestDx = Infinity;
-        for (let i = 0; i < values.length; i += 1) {
-            const dx = Math.abs(xFor(i, values.length, geo) - x);
-            const dy = Math.abs(yFor(values[i], range, geo) - y);
-            if (dx <= 8 && dy <= 24 && dx < bestDx) {
-                best = i;
-                bestDx = dx;
-            }
-        }
-        return best;
+    function xIndexOf(x, y, count, geo) {
+        if (count <= 0) return -1;
+        if (x < geo.left - 4 || x > geo.left + geo.plotW + 4) return -1;
+        if (y < geo.top - 4 || y > geo.top + geo.plotH + 10) return -1;
+        if (count === 1) return 0;
+        const t = clamp((x - geo.left) / geo.plotW, 0, 1);
+        return Math.round(t * (count - 1));
+    }
+
+    function roundRectPath(context, x, y, w, h, r) {
+        const radius = Math.min(r, Math.max(0, w / 2), Math.max(0, h / 2));
+        context.beginPath();
+        context.moveTo(x + radius, y);
+        context.arcTo(x + w, y, x + w, y + h, radius);
+        context.arcTo(x + w, y + h, x, y + h, radius);
+        context.arcTo(x, y + h, x, y, radius);
+        context.arcTo(x, y, x + w, y, radius);
+        context.closePath();
     }
 
     function writeValues(values) {
@@ -997,6 +977,24 @@ export function openLoraCurvePopup({
         const lineColor = state.enabled ? "#4ea3e8" : "#5f6b7d";
         strokePolyline(resolved.values, range, geo, lineColor, 1.8, []);
 
+        const focusIndex = Number.isInteger(drag?.index) ? drag.index : hoverIndex;
+        const validFocus =
+            focusIndex >= 0 && focusIndex < resolved.values.length ? focusIndex : -1;
+
+        // 悬浮/拖动时：竖向指示线，标出当前聚焦的调度点
+        if (validFocus >= 0) {
+            const fx = xFor(validFocus, resolved.values.length, geo);
+            ctx.save();
+            ctx.beginPath();
+            ctx.setLineDash([3, 3]);
+            ctx.strokeStyle = "rgba(127, 196, 255, 0.5)";
+            ctx.lineWidth = 1;
+            ctx.moveTo(fx, geo.top);
+            ctx.lineTo(fx, geo.top + geo.plotH);
+            ctx.stroke();
+            ctx.restore();
+        }
+
         const showDots = resolved.values.length <= 300;
         const radius = resolved.values.length > 64 ? 2 : 3.5;
         for (let i = 0; i < resolved.values.length; i += 1) {
@@ -1004,8 +1002,7 @@ export function openLoraCurvePopup({
             const y = yFor(resolved.values[i], range, geo);
             if (showDots) {
                 ctx.beginPath();
-                const active = (drag && drag.index === i) || hoverIndex === i;
-                ctx.fillStyle = active
+                ctx.fillStyle = i === validFocus
                     ? "#ffd479"
                     : state.enabled
                         ? "#7fc4ff"
@@ -1013,17 +1010,41 @@ export function openLoraCurvePopup({
                 ctx.arc(x, y, radius, 0, Math.PI * 2);
                 ctx.fill();
             }
-            if (drag && drag.index === i) {
-                const label = trimNumber(resolved.values[i], 4);
-                ctx.font = "11px monospace";
-                ctx.textAlign = "left";
-                ctx.textBaseline = "middle";
-                ctx.lineWidth = 3;
-                ctx.strokeStyle = "#0d1322";
-                ctx.strokeText(label, x + 7, y - 8);
-                ctx.fillStyle = "#ffd479";
-                ctx.fillText(label, x + 7, y - 8);
-            }
+        }
+
+        // 聚焦点：高亮圆环 + 顶部读数（#序号 + 强度）
+        if (validFocus >= 0) {
+            const fx = xFor(validFocus, resolved.values.length, geo);
+            const fy = yFor(resolved.values[validFocus], range, geo);
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(fx, fy, radius + 2.5, 0, Math.PI * 2);
+            ctx.strokeStyle = "#ffd479";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            const label = `#${validFocus}  ${trimNumber(resolved.values[validFocus], 3)}`;
+            ctx.font = "10px monospace";
+            const textW = ctx.measureText(label).width;
+            const badgeW = Math.max(46, textW + 12);
+            const badgeH = 15;
+            const badgeX = clamp(
+                fx - badgeW / 2,
+                geo.left,
+                Math.max(geo.left, geo.left + geo.plotW - badgeW)
+            );
+            const badgeY = 4;
+            roundRectPath(ctx, badgeX, badgeY, badgeW, badgeH, 4);
+            ctx.fillStyle = "#0f1729";
+            ctx.fill();
+            ctx.strokeStyle = "#3a4a6a";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.fillStyle = "#cfe4ff";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(label, badgeX + badgeW / 2, badgeY + badgeH / 2 + 0.5);
+            ctx.restore();
         }
 
         // 状态行
@@ -1032,17 +1053,17 @@ export function openLoraCurvePopup({
                 ? `未启用 · 手动 ${resolved.values.length} 点`
                 : `未启用 · ${CURVE_LABELS[state.curve] || state.curve} ${resolved.values.length} 点`;
             statusEl.style.color = "#7b8798";
-            statusEl.title = "曲线已配置但未启用；打开左侧开关后生效";
+            statusEl.title = "曲线已配置但当前为常值模式；在行内点击曲线入口即可启用";
         } else if (resolved.manual) {
             statusEl.textContent = `手动 · ${resolved.values.length} 点`;
             statusEl.style.color = "#d0a04a";
             statusEl.title =
-                `强度列表来自手动输入；拖动圆点会实时写回。`
+                `强度列表来自手动输入；拖动圆点或滚轮会实时写回。`
                 + `参考曲线是 ${resolved.reference.length} 点，点「清空」恢复自动生成。`;
         } else {
             statusEl.textContent = `${CURVE_LABELS[state.curve] || state.curve} · ${resolved.values.length} 点`;
             statusEl.style.color = "#8ab4d8";
-            statusEl.title = "强度列表为空时按开始/结束强度和曲线生成；拖动圆点会写入手动列表";
+            statusEl.title = "强度列表为空时按开始/结束强度和曲线生成；拖动圆点或滚轮会写入手动列表";
         }
     }
 
@@ -1110,22 +1131,37 @@ export function openLoraCurvePopup({
         requestDraw();
     });
 
-    const toggleEnabled = () => {
-        state.enabled = !state.enabled;
-        paintToggle();
-        commit();
-        requestDraw();
+    // 数值输入框滚轮：步长固定 0.05（曲线点数按 1 点）
+    const bindWheelStep = (input, step, min, max, apply) => {
+        input.addEventListener("wheel", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.deltaY) return;
+            const current = Number(input.value);
+            if (!Number.isFinite(current)) return;
+            const direction = event.deltaY < 0 ? 1 : -1;
+            const next = clamp(
+                Math.round((current + direction * step) * 1000) / 1000,
+                min,
+                max
+            );
+            input.value = trimNumber(next);
+            apply(next);
+            requestDraw();
+        }, { passive: false });
     };
-    toggleSwitch.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        toggleEnabled();
+
+    bindWheelStep(startInput, 0.05, MIN_STRENGTH, MAX_STRENGTH, (value) => {
+        state.start_strength = value;
+        commit();
     });
-    toggleSwitch.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        event.stopPropagation();
-        toggleEnabled();
+    bindWheelStep(endInput, 0.05, MIN_STRENGTH, MAX_STRENGTH, (value) => {
+        state.end_strength = value;
+        commit();
+    });
+    bindWheelStep(pointsInput, 1, MIN_POINTS, MAX_POINTS, (value) => {
+        state.points = Math.round(value);
+        commit();
     });
 
     generateBtn.addEventListener("click", (event) => {
@@ -1155,7 +1191,7 @@ export function openLoraCurvePopup({
         requestDraw();
     });
 
-    /* ---------- 画布拖动 ---------- */
+    /* ---------- 画布拖动 / 悬浮 / 滚轮 ---------- */
     function onPointerDown(event) {
         if (event.button !== undefined && event.button !== 0) return;
         event.preventDefault();
@@ -1165,9 +1201,9 @@ export function openLoraCurvePopup({
         if (resolved.error) return;
         const geo = layout();
         const point = localPoint(event, geo);
-        const range = computeRange(resolved.values, resolved.reference);
-        const index = hitTest(point.x, point.y, resolved.values, range, geo);
+        const index = xIndexOf(point.x, point.y, resolved.values.length, geo);
         if (index < 0) return;
+        const range = computeRange(resolved.values, resolved.reference);
 
         let values = resolved.values;
         if (!resolved.manual) {
@@ -1210,8 +1246,7 @@ export function openLoraCurvePopup({
             }
             return;
         }
-        const range = computeRange(resolved.values, resolved.reference);
-        const index = hitTest(point.x, point.y, resolved.values, range, geo);
+        const index = xIndexOf(point.x, point.y, resolved.values.length, geo);
         if (index !== hoverIndex) {
             hoverIndex = index;
             canvas.style.cursor = index >= 0 ? "grab" : "crosshair";
@@ -1219,11 +1254,33 @@ export function openLoraCurvePopup({
         }
     }
 
+    function onWheel(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.deltaY) return;
+        const resolved = resolveSchedule(state);
+        if (resolved.error) return;
+        const geo = layout();
+        const point = localPoint(event, geo);
+        const index = xIndexOf(point.x, point.y, resolved.values.length, geo);
+        if (index < 0) return;
+
+        const values = (resolved.manual ? resolved.values : resolved.reference).slice();
+        const direction = event.deltaY < 0 ? 1 : -1;
+        values[index] = clamp(
+            Math.round((values[index] + direction * 0.05) * 1000) / 1000,
+            MIN_STRENGTH,
+            MAX_STRENGTH
+        );
+        writeValues(values);
+        hoverIndex = index;
+        requestDraw();
+    }
+
     function endDrag(event) {
         if (!drag) return;
         event.stopPropagation();
         drag = null;
-        hoverIndex = -1;
         canvas.style.cursor = "crosshair";
         try {
             if (event.pointerId !== undefined && canvas.hasPointerCapture?.(event.pointerId)) {
@@ -1232,6 +1289,16 @@ export function openLoraCurvePopup({
         } catch (error) {
             console.warn("[VisualLoRALoader] releasePointerCapture 失败:", error);
         }
+        // 松开后如果鼠标仍在图上，保持焦点读数；否则清空
+        const resolved = resolveSchedule(state);
+        if (!resolved.error) {
+            const geo = layout();
+            const point = localPoint(event, geo);
+            hoverIndex = xIndexOf(point.x, point.y, resolved.values.length, geo);
+        } else {
+            hoverIndex = -1;
+        }
+        canvas.style.cursor = hoverIndex >= 0 ? "grab" : "crosshair";
         requestDraw();
     }
 
@@ -1243,7 +1310,6 @@ export function openLoraCurvePopup({
         "mousedown",
         "mouseup",
         "dblclick",
-        "wheel",
         "contextmenu",
     ]) {
         canvas.addEventListener(eventName, (event) => event.stopPropagation());
@@ -1260,7 +1326,7 @@ export function openLoraCurvePopup({
             requestDraw();
         }
     });
-    canvas.addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
+    canvas.addEventListener("wheel", onWheel, { passive: false });
 
     /* ---------- 拖拽面板 ---------- */
     let panelDrag = null;
@@ -1363,7 +1429,7 @@ export function openLoraCurvePopup({
     activePopup = { panel, anchor, cleanup };
 
     /* ---------- 初始渲染 ---------- */
-    paintToggle();
+    paintModeBadge();
     positionPanel(panel, anchor);
     panel.style.visibility = "visible";
 
