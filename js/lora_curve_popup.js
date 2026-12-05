@@ -31,7 +31,7 @@ const MAX_POINTS = 200;
 
 // 构建标记：刷新页面后可在控制台确认模块确实重新加载（排查前端缓存用）
 if (typeof window !== "undefined") {
-    window.__NAIBA_LORA_CURVE_BUILD__ = "2026-12-05.4";
+    window.__NAIBA_LORA_CURVE_BUILD__ = "2026-12-05.6";
 }
 
 export const CURVE_OPTIONS = [
@@ -541,14 +541,16 @@ function makeField(labelText, control) {
     return field;
 }
 
-function makeNumberInput({ value, min, max, step }) {
+function makeDecimalInput(value, inputMode = "decimal") {
     const input = document.createElement("input");
-    input.type = "number";
+    // 用 text 而不是 number：浏览器不会把 step 当成合法性约束，
+    // 0.87 这类不落在 0.05 网格上的数值也能正常输入，且不会弹原生校验气泡。
+    input.type = "text";
+    input.inputMode = inputMode;
+    input.autocomplete = "off";
+    input.spellcheck = false;
     input.className = "naiba-lsc-input";
     input.value = String(value);
-    input.min = String(min);
-    input.max = String(max);
-    input.step = String(step);
     return input;
 }
 
@@ -677,18 +679,8 @@ export function openLoraCurvePopup({
     body.className = "naiba-lsc-body";
 
     /* ---------- 数值字段 ---------- */
-    const startInput = makeNumberInput({
-        value: trimNumber(state.start_strength),
-        min: MIN_STRENGTH,
-        max: MAX_STRENGTH,
-        step: 0.05,
-    });
-    const endInput = makeNumberInput({
-        value: trimNumber(state.end_strength),
-        min: MIN_STRENGTH,
-        max: MAX_STRENGTH,
-        step: 0.05,
-    });
+    const startInput = makeDecimalInput(trimNumber(state.start_strength));
+    const endInput = makeDecimalInput(trimNumber(state.end_strength));
     const curveSelect = document.createElement("select");
     curveSelect.className = "naiba-lsc-input";
     for (const [value, label] of CURVE_OPTIONS) {
@@ -698,12 +690,7 @@ export function openLoraCurvePopup({
         curveSelect.appendChild(option);
     }
     curveSelect.value = state.curve;
-    const pointsInput = makeNumberInput({
-        value: String(state.points),
-        min: MIN_POINTS,
-        max: MAX_POINTS,
-        step: 1,
-    });
+    const pointsInput = makeDecimalInput(String(state.points), "numeric");
     const listInput = document.createElement("input");
     listInput.type = "text";
     listInput.className = "naiba-lsc-input";
@@ -1055,10 +1042,25 @@ export function openLoraCurvePopup({
     }
 
     /* ---------- 输入绑定 ---------- */
-    const bindNumberInput = (input, apply, normalize) => {
+    const applyStart = (value) => {
+        state.start_strength = Math.round(clamp(value, MIN_STRENGTH, MAX_STRENGTH) * 1000) / 1000;
+        commit();
+    };
+    const applyEnd = (value) => {
+        state.end_strength = Math.round(clamp(value, MIN_STRENGTH, MAX_STRENGTH) * 1000) / 1000;
+        commit();
+    };
+    const applyPoints = (value) => {
+        state.points = Math.round(clamp(value, MIN_POINTS, MAX_POINTS));
+        commit();
+    };
+
+    const bindDecimalInput = (input, apply, normalize) => {
         input.addEventListener("input", () => {
-            const value = Number(input.value);
-            if (!Number.isFinite(value)) return; // 输入过程中的空串/负号不提交
+            const raw = input.value.trim();
+            if (!raw) return; // 输入过程中的空串/负号不提交
+            const value = Number(raw);
+            if (!Number.isFinite(value)) return;
             apply(value);
             requestDraw();
         });
@@ -1069,32 +1071,23 @@ export function openLoraCurvePopup({
         });
     };
 
-    bindNumberInput(
+    bindDecimalInput(
         startInput,
-        (value) => {
-            state.start_strength = clamp(value, MIN_STRENGTH, MAX_STRENGTH);
-            commit();
-        },
+        applyStart,
         () => {
             startInput.value = trimNumber(state.start_strength);
         }
     );
-    bindNumberInput(
+    bindDecimalInput(
         endInput,
-        (value) => {
-            state.end_strength = clamp(value, MIN_STRENGTH, MAX_STRENGTH);
-            commit();
-        },
+        applyEnd,
         () => {
             endInput.value = trimNumber(state.end_strength);
         }
     );
-    bindNumberInput(
+    bindDecimalInput(
         pointsInput,
-        (value) => {
-            state.points = Math.round(clamp(value, MIN_POINTS, MAX_POINTS));
-            commit();
-        },
+        applyPoints,
         () => {
             pointsInput.value = String(state.points);
         }
@@ -1112,13 +1105,15 @@ export function openLoraCurvePopup({
         requestDraw();
     });
 
-    // 数值输入框滚轮：步长固定 0.05（曲线点数按 1 点）
+    // 文本输入框没有原生 step：滚轮/方向键都手动按 0.05（曲线点数按 1）
     const bindWheelStep = (input, step, min, max, apply) => {
         input.addEventListener("wheel", (event) => {
             event.preventDefault();
             event.stopPropagation();
             if (!event.deltaY) return;
-            const current = Number(input.value);
+            const raw = input.value.trim();
+            if (!raw) return;
+            const current = Number(raw);
             if (!Number.isFinite(current)) return;
             const direction = event.deltaY < 0 ? 1 : -1;
             const next = clamp(
@@ -1132,18 +1127,37 @@ export function openLoraCurvePopup({
         }, { passive: false });
     };
 
-    bindWheelStep(startInput, 0.05, MIN_STRENGTH, MAX_STRENGTH, (value) => {
-        state.start_strength = value;
-        commit();
-    });
-    bindWheelStep(endInput, 0.05, MIN_STRENGTH, MAX_STRENGTH, (value) => {
-        state.end_strength = value;
-        commit();
-    });
-    bindWheelStep(pointsInput, 1, MIN_POINTS, MAX_POINTS, (value) => {
-        state.points = Math.round(value);
-        commit();
-    });
+    const bindArrowStep = (input, step, min, max, apply) => {
+        input.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                input.blur();
+                return;
+            }
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            const raw = input.value.trim();
+            if (!raw) return;
+            const current = Number(raw);
+            if (!Number.isFinite(current)) return;
+            const direction = event.key === "ArrowUp" ? 1 : -1;
+            const next = clamp(
+                Math.round((current + direction * step) * 1000) / 1000,
+                min,
+                max
+            );
+            input.value = trimNumber(next);
+            apply(next);
+            requestDraw();
+        });
+    };
+
+    bindWheelStep(startInput, 0.05, MIN_STRENGTH, MAX_STRENGTH, applyStart);
+    bindWheelStep(endInput, 0.05, MIN_STRENGTH, MAX_STRENGTH, applyEnd);
+    bindWheelStep(pointsInput, 1, MIN_POINTS, MAX_POINTS, applyPoints);
+    bindArrowStep(startInput, 0.05, MIN_STRENGTH, MAX_STRENGTH, applyStart);
+    bindArrowStep(endInput, 0.05, MIN_STRENGTH, MAX_STRENGTH, applyEnd);
+    bindArrowStep(pointsInput, 1, MIN_POINTS, MAX_POINTS, applyPoints);
 
     generateBtn.addEventListener("click", (event) => {
         event.preventDefault();
