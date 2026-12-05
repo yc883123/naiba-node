@@ -31,7 +31,7 @@ const MAX_POINTS = 200;
 
 // 构建标记：刷新页面后可在控制台确认模块确实重新加载（排查前端缓存用）
 if (typeof window !== "undefined") {
-    window.__NAIBA_LORA_CURVE_BUILD__ = "2026-12-05.8";
+    window.__NAIBA_LORA_CURVE_BUILD__ = "2026-12-05.9";
 }
 
 export const CURVE_OPTIONS = [
@@ -144,6 +144,31 @@ function generateSchedule(start, end, curve, points) {
 
 function formatList(values) {
     return values.map((value) => trimNumber(value)).join(", ");
+}
+
+/**
+ * 按目标点数调整手动强度列表：
+ * - 超出目标点数的尾部丢弃；
+ * - 不足时复制最后一个值补齐；
+ * - 空列表（自动曲线）保持空，交给 points 重新生成；
+ * - 解析失败返回原始文本与错误，调用方决定是否保留。
+ *
+ * @param {string} text 原始强度列表
+ * @param {number} targetPoints 目标点数
+ * @returns {{text: string, error: string|null}}
+ */
+export function resizeStrengthList(text, targetPoints) {
+    const raw = typeof text === "string" ? text : "";
+    if (!raw.trim()) return { text: raw, error: null };
+    const parsed = parseStrengthList(raw);
+    if (parsed.error) return { text: raw, error: parsed.error };
+    const count = Math.round(
+        clamp(toFiniteNumber(targetPoints, 20), MIN_POINTS, MAX_POINTS)
+    );
+    const values = parsed.values.slice(0, count);
+    if (!values.length) return { text: "", error: null };
+    while (values.length < count) values.push(values[values.length - 1]);
+    return { text: formatList(values), error: null };
 }
 
 /** 计算面板实际显示的曲线：手动列表优先，否则按曲线参数生成。 */
@@ -312,6 +337,48 @@ function injectStyles() {
         }
         .naiba-lsc-input:focus { border-color: #5b7bb5; }
         .naiba-lsc-input::placeholder { color: #5a657a; }
+        .naiba-lsc-input-group {
+            display: flex;
+            flex: 1 1 auto;
+            min-width: 0;
+            align-items: stretch;
+        }
+        .naiba-lsc-input-group > .naiba-lsc-input {
+            flex: 1 1 auto;
+            min-width: 0;
+            border-top-right-radius: 0;
+            border-bottom-right-radius: 0;
+        }
+        .naiba-lsc-sync {
+            flex: 0 0 auto;
+            width: 26px;
+            height: 24px;
+            padding: 0;
+            border: 1px solid #2a3a5c;
+            border-left: none;
+            border-radius: 0 4px 4px 0;
+            background: #25304a;
+            color: #cfe4ff;
+            font-size: 15px;
+            line-height: 1;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-sizing: border-box;
+        }
+        .naiba-lsc-sync:hover { filter: brightness(1.18); }
+        .naiba-lsc-sync:active { filter: brightness(0.9); }
+        .naiba-lsc-sync.ok {
+            background: #2d6a4f;
+            border-color: #3a7a5a;
+            color: #d8ffe8;
+        }
+        .naiba-lsc-sync.error {
+            background: #6e3a3a;
+            border-color: #8a4a4a;
+            color: #ffd8d8;
+        }
         .naiba-lsc-chartbar {
             display: flex;
             align-items: center;
@@ -614,6 +681,7 @@ export function closeLoraCurvePopup() {
  * @param {object} [options.schedule] 当前调度配置
  * @param {number} [options.fallbackStrength] 固定 M 权重
  * @param {(schedule: object) => void} [options.onChange] 任意改动时回调（已归一化）
+ * @param {(points: number) => number} [options.onSyncPoints] 把点数同步到当前节点其它 LoRA，返回同步数量
  * @param {() => void} [options.onClose]
  * @returns {object|null} 面板控制句柄；同一入口重复点击时为 null
  */
@@ -623,6 +691,7 @@ export function openLoraCurvePopup({
     schedule,
     fallbackStrength = 1,
     onChange,
+    onSyncPoints,
     onClose,
 } = {}) {
     if (!anchor || !anchor.isConnected) {
@@ -691,6 +760,60 @@ export function openLoraCurvePopup({
     }
     curveSelect.value = state.curve;
     const pointsInput = makeDecimalInput(String(state.points), "numeric");
+
+    // 曲线点数右侧的同步按钮：只同步当前节点内其它 LoRA 的点数
+    const syncPointsBtn = document.createElement("button");
+    syncPointsBtn.type = "button";
+    syncPointsBtn.className = "naiba-lsc-sync";
+    syncPointsBtn.textContent = "⟳";
+    syncPointsBtn.title = "点击后同步点数到所有lora";
+    for (const eventName of [
+        "pointerdown",
+        "mousedown",
+        "pointerup",
+        "mouseup",
+        "click",
+        "dblclick",
+        "wheel",
+        "contextmenu",
+    ]) {
+        syncPointsBtn.addEventListener(eventName, (event) => event.stopPropagation());
+    }
+
+    let syncFlashTimer = null;
+    const flashSyncButton = (stateName, label) => {
+        if (syncFlashTimer !== null) clearTimeout(syncFlashTimer);
+        syncPointsBtn.textContent = label;
+        syncPointsBtn.classList.remove("ok", "error");
+        syncPointsBtn.classList.add(stateName);
+        syncFlashTimer = setTimeout(() => {
+            syncFlashTimer = null;
+            syncPointsBtn.textContent = "⟳";
+            syncPointsBtn.classList.remove("ok", "error");
+        }, 1000);
+    };
+
+    syncPointsBtn.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof onSyncPoints !== "function") return;
+        let touched = 0;
+        try {
+            touched = onSyncPoints(
+                Math.round(clamp(state.points, MIN_POINTS, MAX_POINTS))
+            ) ?? 0;
+        } catch (error) {
+            console.error("[VisualLoRALoader] 同步曲线点数失败:", error);
+            flashSyncButton("error", "!");
+            return;
+        }
+        if (touched > 0) flashSyncButton("ok", "✓");
+    });
+
+    const pointsControl = document.createElement("div");
+    pointsControl.className = "naiba-lsc-input-group";
+    pointsControl.append(pointsInput, syncPointsBtn);
+
     const listInput = document.createElement("input");
     listInput.type = "text";
     listInput.className = "naiba-lsc-input";
@@ -708,7 +831,7 @@ export function openLoraCurvePopup({
     row2.className = "naiba-lsc-row";
     row2.append(
         makeField("曲线", curveSelect),
-        makeField("曲线点数", pointsInput)
+        makeField("曲线点数", pointsControl)
     );
 
     const listRow = document.createElement("div");
@@ -1408,6 +1531,10 @@ export function openLoraCurvePopup({
 
     const cleanup = () => {
         closed = true;
+        if (syncFlashTimer !== null) {
+            clearTimeout(syncFlashTimer);
+            syncFlashTimer = null;
+        }
         document.removeEventListener("pointerdown", onDocumentPointerDown, true);
         document.removeEventListener("keydown", onKeyDown, true);
         document.removeEventListener("scroll", onDocumentScroll, true);

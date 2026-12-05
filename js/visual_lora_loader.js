@@ -6,7 +6,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { createPresetsModal, openSavePresetDialog, openResetToPresetDialog, getLoadedPresetName, setLoadedPresetName } from "./naiba_preset_utils.js";
-import { createCurveEntryButton, openLoraCurvePopup, closeLoraCurvePopup, normalizeSchedule } from "./lora_curve_popup.js";
+import { createCurveEntryButton, openLoraCurvePopup, closeLoraCurvePopup, normalizeSchedule, resizeStrengthList } from "./lora_curve_popup.js";
 
 // ========== 灰态 M 输入框：隐藏原生上下箭头 ==========
 // 曲线模式下 M 输入框置灰，原生 number 输入框仍会在悬浮时显示上下箭头，
@@ -2021,6 +2021,9 @@ app.registerExtension({
                     : entries;
 
                 displayArea.innerHTML = "";
+                // 当前渲染中每一行的曲线缩略图更新器；点数同步时只重绘这些行，
+                // 不走整体 renderDisplayArea，避免把正在操作的曲线面板关掉。
+                const rowControls = new Map();
                 searchCount.textContent = `${visibleEntries.length} / ${loraData.length}`;
                 dragDisabledHint.style.display = searchTerm ? "inline" : "none";
                 clearSearchBtn.disabled = searchInput.value.length === 0;
@@ -2222,6 +2225,39 @@ app.registerExtension({
                                 applyModeUI(nextSchedule);
                                 commitLoraData(loraData, false);
                             },
+                            onSyncPoints: (points) => {
+                                const target = Math.round(Number(points));
+                                if (!Number.isFinite(target)) return 0;
+                                let touched = 0;
+                                // 只遍历本节点闭包里的 loraData，范围不会跨出当前节点
+                                for (let i = 0; i < loraData.length; i += 1) {
+                                    if (i === index) continue;
+                                    const item = loraData[i];
+                                    const otherSchedule = item?.strength_schedule;
+                                    if (!otherSchedule || typeof otherSchedule !== "object") continue;
+
+                                    otherSchedule.points = target;
+                                    const resized = resizeStrengthList(
+                                        otherSchedule.strength_list,
+                                        target
+                                    );
+                                    if (resized.error) {
+                                        // 列表本身无效时保留原文本，只同步点数并留日志
+                                        console.warn(
+                                            `[VisualLoRALoader] 同步点数时未改动无效强度列表 `
+                                            + `${item.name || i}: ${resized.error}`
+                                        );
+                                    } else {
+                                        otherSchedule.strength_list = resized.text;
+                                    }
+                                    rowControls.get(i)?.updateChip(otherSchedule);
+                                    touched += 1;
+                                }
+                                if (touched > 0) {
+                                    commitLoraData(loraData, false);
+                                }
+                                return touched;
+                            },
                         });
                     });
 
@@ -2302,6 +2338,9 @@ app.registerExtension({
                     });
                     row.appendChild(removeBtn);
 
+                    rowControls.set(index, {
+                        updateChip: (schedule) => curveBtn.update(schedule),
+                    });
                     displayArea.appendChild(row);
                 });
             };
