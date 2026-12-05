@@ -1,0 +1,11 @@
+{
+  "prompt_id": "9888064e-759e-4425-8656-f88f79782565",
+  "captured_at": "2026-12-05T15:24:28.1763431+08:00",
+  "case": "constant_only_prechange",
+  "outputs": {
+    "lora_names": "[\"moss_image/style/Mrpopo moss realism further.safetensors\", \"moss_image/style/Emberveil Gothic.safetensors\"]",
+    "preset_json": "[\n  {\n    \"strength_model\": 0.5,\n    \"strength_clip\": 1,\n    \"enabled\": true,\n    \"name\": \"moss_image/style/Mrpopo moss realism further.safetensors\",\n    \"sha256\": \"51304a696330bb686cbef917a5c2bb70d6d9021a94c10cf1ac34823cd5de9dcd\"\n  },\n  {\n    \"strength_model\": 0.5,\n    \"strength_clip\": 1,\n    \"enabled\": true,\n    \"name\": \"moss_image/style/Emberveil Gothic.safetensors\",\n    \"sha256\": \"206f31f1484e8fb87125bca3e4a686d30587c2a3d21aa24b128220a2f44a9f1c\"\n  },\n  {\n    \"strength_model\": 1,\n    \"strength_clip\": 1,\n    \"enabled\": false,\n    \"name\": \"moss_image/style/luminous-sketch-moss-image-base-epoch-11.safetensors\",\n    \"sha256\": \"e98da61eff66b0372d799e010809a7ee64fd7764d82fc94d0dd0d9aab4c6817d\"\n  },\n  {\n    \"strength_model\": 1,\n    \"strength_clip\": 1,\n    \"enabled\": false,\n    \"name\": \"moss_image/style/slateamber_moss_v1.safetensors\",\n    \"sha256\": \"1c6a8ff7a2265087bdd9dfa12f2032ceb7bd9b3d5cf50493ca06cb80d22e2958\"\n  }\n]",
+    "lora_info": "1. [开] moss_image/style/Mrpopo moss realism further.safetensors | M:0.50 C:1.00 | https://civitai.com/api/download/models/3445110 | sha256: 51304a696330bb686cbef917a5c2bb70d6d9021a94c10cf1ac34823cd5de9dcd\n2. [开] moss_image/style/Emberveil Gothic.safetensors | M:0.50 C:1.00 | https://civitai.com/api/download/models/3427781 | sha256: 206f31f1484e8fb87125bca3e4a686d30587c2a3d21aa24b128220a2f44a9f1c\n3. [关] moss_image/style/luminous-sketch-moss-image-base-epoch-11.safetensors | M:1.00 C:1.00 | https://civitai.com/api/download/models/3428246 | sha256: e98da61eff66b0372d799e010809a7ee64fd7764d82fc94d0dd0d9aab4c6817d\n4. [关] moss_image/style/slateamber_moss_v1.safetensors | M:1.00 C:1.00 | https://civitai.com/api/download/models/3493309 | sha256: 1c6a8ff7a2265087bdd9dfa12f2032ceb7bd9b3d5cf50493ca06cb80d22e2958",
+    "trigger_words": "realism,"
+  }
+}

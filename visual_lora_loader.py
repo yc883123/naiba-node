@@ -5,6 +5,7 @@ Visual LoRA Loader 节点 - 带 lora_testing 风格弹窗的可视化LoRA加载�
 """
 
 import json
+import logging
 import os
 import folder_paths
 import comfy.utils
@@ -15,6 +16,22 @@ from .lora_load_utils import (
     parse_lora_list,
     resolve_lora_name,
 )
+from .lora_schedule_utils import (
+    format_strength_list,
+    has_enabled_curve,
+    is_curve_enabled,
+    resolve_schedule,
+    schedule_signature,
+)
+from .lora_curve_dynamic import (
+    attach_curve_states,
+    build_curve_state,
+    load_lora_file_cached,
+    resolve_compute_dtype,
+)
+
+LOG = logging.getLogger("naiba.visual_lora_loader")
+CURVE_COMPUTE_PRECISION = "bf16"
 
 
 def _load_lora_cached_sha256(lora_name: str) -> str | None:
@@ -222,6 +239,9 @@ def _build_lora_info_text(lora_configs: list) -> str:
     把 LoRA 配置列表渲染成人类可读的多行文本。
 
     每行格式: 序号. [开关状态] 名称 | M:模型权重 C:CLIP权重 | 下载链接 | sha256: 哈希
+
+    常值 LoRA 的 M 仍是单个数字；曲线 LoRA 的 M 换成后端实际使用的强度列表，
+    例如 ``M:[0.000, 0.053, 0.105] C:1.00``。
     """
     if not lora_configs:
         return "（未选择任何 LoRA）"
@@ -239,6 +259,21 @@ def _build_lora_info_text(lora_configs: list) -> str:
         except (TypeError, ValueError):
             strength_model = 1.0
             strength_clip = 1.0
+
+        m_value = f"{strength_model:.2f}"
+        # 只有实际启用的曲线 LoRA 才显示 M 列表；禁用条目保持旧版常值文本，
+        # 保证“只有常值 LoRA”时 lora_info 与修改前逐字节一致。
+        if enabled and is_curve_enabled(config):
+            try:
+                schedule_values, _manual = resolve_schedule(
+                    config.get("strength_schedule"),
+                    fallback_strength=strength_model,
+                )
+                m_value = format_strength_list(schedule_values)
+            except Exception as e:
+                print(f"[VisualLoRALoader] 读取曲线强度失败 {name}: {e}")
+                m_value = "（曲线配置无效）"
+
         # 防御性解析：info 输出绝不打断模型加载本身
         try:
             resolved_name = resolve_lora_name(config)
@@ -253,7 +288,7 @@ def _build_lora_info_text(lora_configs: list) -> str:
         sha_label = sha256 if sha256 else "（无 sha256）"
         lines.append(
             f"{index}. [{enabled_label}] {resolved_display} | "
-            f"M:{strength_model:.2f} C:{strength_clip:.2f} | {download_label} | sha256: {sha_label}"
+            f"M:{m_value} C:{strength_clip:.2f} | {download_label} | sha256: {sha_label}"
         )
     return "\n".join(lines)
 
@@ -283,11 +318,11 @@ class VisualLoRALoader:
 
     @classmethod
     def IS_CHANGED(cls, lora_data="[]", model=None, clip=None):
-        """把已启用 LoRA 的 .civitai.info.json 与 .custom.info.json 的 mtime+size
-        纳入缓存签名。
+        """把已启用 LoRA 的元数据 mtime+size 纳入缓存签名。
 
-        Civitai 同步更新触发词或保存自定义提示词后，本节点会重新执行，
-        trigger_words 输出不会停留在旧缓存。
+        常值-only 时返回的字符串与旧版完全一致。只有已启用 LoRA 明确开启
+        ``strength_schedule`` 时，才额外加入该条曲线的签名；这样曲线参数
+        变化会重新执行，而不会破坏原有的常值缓存行为。
         """
         try:
             loras = parse_lora_list(lora_data, "lora_data")
@@ -304,6 +339,20 @@ class VisualLoRALoader:
             except Exception as e:
                 lora_name = str(config.get("name", "")).replace("\\", "/")
                 print(f"[VisualLoRALoader] IS_CHANGED 解析 LoRA 名称失败 {lora_name}: {e}")
+
+            if is_curve_enabled(config):
+                try:
+                    curve_signature = schedule_signature(
+                        config.get("strength_schedule"),
+                        config.get("strength_clip", 1.0),
+                    )
+                except Exception as e:
+                    curve_signature = f"error:{type(e).__name__}:{e}"
+                parts.append(
+                    f"curve:{lora_name}:model={config.get('strength_model')}:"
+                    f"{curve_signature}"
+                )
+
             lora_path = folder_paths.get_full_path("loras", str(lora_name))
             if not lora_path:
                 parts.append(f"{lora_name}=missing")
@@ -327,28 +376,28 @@ class VisualLoRALoader:
         "可视化LoRA加载器节点 - 点击按钮弹出全屏模态弹窗选择LoRA。\n"
         "弹窗支持图片预览、搜索导航、文件夹浏览、网格/列表视图切换。\n"
         "每个LoRA都有独立的启用开关和M/C权重控制（M=Model, C=CLIP）。\n"
+        "M 支持常值或按采样步的曲线调度；曲线 LoRA 用 forward 分支动态施加，"
+        "多条曲线会合并 hook 加速，串联的多个本节点也会合并。\n"
         "配置会自动保存到工作流中，支持预设管理。\n"
         "trigger_words 输出所有已启用 LoRA 的 Civitai 触发词与自定义提示词，英文逗号分隔。"
     )
-    SEARCH_ALIASES = ["naiba", "visual lora", "lora picker", "lora browser", "lora gallery"]
+    SEARCH_ALIASES = [
+        "naiba", "visual lora", "lora picker", "lora browser", "lora gallery",
+        "curve", "schedule", "曲线", "按步",
+    ]
 
     def load_loras(self, model=None, lora_data="[]", clip=None):
         """
-        读取JSON配置，依次应用所有启用的LoRA
-
-        JSON格式示例:
-        [
-            {
-                "name": "some_lora.safetensors",
-                "strength_model": 1.0,
-                "strength_clip": 1.0,
-                "enabled": true
-            }
-        ]
+        读取JSON配置：常值 LoRA 继续走原来的 load_lora_for_models 路径；
+        含曲线 LoRA 时，常值部分保持原路径，曲线部分改走按步 forward 分支。
         """
-        # 解析JSON配置
         loras = parse_lora_list(lora_data, "lora_data")
+        if not has_enabled_curve(loras):
+            return self._load_constant_loras(loras, model, clip, lora_data)
+        return self._load_with_curves(loras, model, clip, lora_data)
 
+    def _load_constant_loras(self, loras, model, clip, lora_data):
+        """旧版常量路径原样保留，保证只有常值 LoRA 时行为与输出完全一致。"""
         # 只记录真正成功应用的 LoRA；失败项汇总后让节点明确报错。
         loaded_lora_names = []
         load_failures = []
@@ -375,7 +424,7 @@ class VisualLoRALoader:
             # 如果Model为None，则强制strength_model为0
             if model is None:
                 strength_model = 0
-            
+
             # 如果CLIP为None，则强制strength_clip为0
             if clip is None:
                 strength_clip = 0
@@ -408,13 +457,166 @@ class VisualLoRALoader:
                 f"Visual LoRA Loader 有 {len(load_failures)} 个 LoRA 未能应用：\n{details}"
             )
 
+        return self._finalize_outputs(
+            loras, model, clip, loaded_lora_names, lora_data
+        )
+
+    def _apply_constant_entry(self, lora_config, model, clip):
+        """混合路径中的常值 LoRA：与旧版逐项逻辑一致。"""
+        strength_model = float(lora_config.get("strength_model", 1.0))
+        strength_clip = float(lora_config.get("strength_clip", 1.0))
+
+        if model is None:
+            strength_model = 0
+        if clip is None:
+            strength_clip = 0
+        if strength_model == 0 and strength_clip == 0:
+            return model, clip, None
+
+        lora_name = resolve_lora_name(lora_config)
+        lora_path = folder_paths.get_full_path_or_raise("loras", lora_name)
+        lora = comfy.utils.load_torch_file(lora_path, safe_load=True)
+        lora = ensure_lora_has_compatible_patches(
+            model, clip, lora, strength_model, strength_clip
+        )
+        model, clip = comfy.sd.load_lora_for_models(
+            model, clip, lora, strength_model, strength_clip
+        )
+        return model, clip, lora_name
+
+    def _load_with_curves(self, loras, model, clip, lora_data):
+        """混合路径：常值保持原权重合并；曲线 LoRA 构建按步 forward 分支。"""
+        loaded_lora_names = []
+        load_failures = []
+        curve_states = []
+        curve_configs = {}
+        compute_dtype = resolve_compute_dtype(CURVE_COMPUTE_PRECISION)
+
+        for preset_index, lora_config in enumerate(loras):
+            if not isinstance(lora_config, dict):
+                load_failures.append(f"第 {preset_index + 1} 项不是 LoRA 对象")
+                continue
+            if not lora_config.get("enabled", False):
+                continue
+
+            configured_name = lora_config.get("name", "")
+            if not configured_name:
+                load_failures.append(f"第 {preset_index + 1} 项已启用但缺少 name")
+                continue
+
+            if not is_curve_enabled(lora_config):
+                try:
+                    model, clip, lora_name = self._apply_constant_entry(
+                        lora_config, model, clip
+                    )
+                    if lora_name:
+                        loaded_lora_names.append(lora_name)
+                except Exception as e:
+                    load_failures.append(
+                        f"{configured_name}: {type(e).__name__}: {e}"
+                    )
+                continue
+
+            # ---- 曲线 LoRA ----
+            try:
+                lora_name = resolve_lora_name(lora_config)
+                fallback_strength = float(lora_config.get("strength_model", 1.0))
+                schedule_values, manual = resolve_schedule(
+                    lora_config.get("strength_schedule"),
+                    fallback_strength=fallback_strength,
+                )
+                strength_clip = float(lora_config.get("strength_clip", 1.0))
+                if clip is None:
+                    strength_clip = 0.0
+                lora_path = folder_paths.get_full_path_or_raise("loras", lora_name)
+                raw_lora = load_lora_file_cached(lora_path)
+            except Exception as e:
+                load_failures.append(
+                    f"{configured_name}: {type(e).__name__}: {e}"
+                )
+                continue
+
+            applied_model = False
+            applied_clip = False
+
+            if model is not None:
+                try:
+                    state, configs, adapter_count, module_count = build_curve_state(
+                        model,
+                        lora_name,
+                        raw_lora,
+                        schedule_values,
+                        manual,
+                        compute_dtype,
+                    )
+                    if state is not None:
+                        curve_states.append(state)
+                        applied_model = True
+                        LOG.info(
+                            "曲线 LoRA %s：%d 个模块 / %d 个适配器，%d 点%s列表",
+                            lora_name,
+                            module_count,
+                            adapter_count,
+                            len(schedule_values),
+                            "手动" if manual else "自动",
+                        )
+                    if configs:
+                        curve_configs.update(configs)
+                        applied_model = True
+                except Exception as e:
+                    load_failures.append(
+                        f"{configured_name}: {type(e).__name__}: {e}"
+                    )
+                    continue
+
+            if clip is not None and strength_clip != 0:
+                try:
+                    _, new_clip = comfy.sd.load_lora_for_models(
+                        None, clip, raw_lora, 0, strength_clip
+                    )
+                    if new_clip is not None:
+                        clip = new_clip
+                        applied_clip = True
+                except Exception as e:
+                    load_failures.append(
+                        f"{configured_name}: {type(e).__name__}: {e}"
+                    )
+                    continue
+
+            if applied_model or applied_clip:
+                loaded_lora_names.append(lora_name)
+            else:
+                LOG.info(
+                    "曲线 LoRA %s 没有可应用的 MODEL/CLIP 权重，跳过", lora_name
+                )
+
+        if load_failures:
+            details = "\n".join(f"- {item}" for item in load_failures)
+            raise RuntimeError(
+                f"Visual LoRA Loader 有 {len(load_failures)} 个 LoRA 未能应用：\n{details}"
+            )
+
+        if curve_states or curve_configs:
+            try:
+                model = attach_curve_states(model, curve_states, curve_configs)
+            except Exception as e:
+                raise RuntimeError(
+                    f"曲线 LoRA 动态挂载失败: {type(e).__name__}: {e}"
+                ) from e
+
+        return self._finalize_outputs(
+            loras, model, clip, loaded_lora_names, lora_data
+        )
+
+    def _finalize_outputs(self, loras, model, clip, loaded_lora_names, lora_data):
+        """构造 lora_names / preset_json / lora_info / trigger_words 输出。"""
         lora_names_json = json.dumps(loaded_lora_names, ensure_ascii=False)
-        
+
         # 为每个 LoRA 尝试从缓存读取 SHA256（从 .civitai.info.json）
         loras_with_sha256 = []
         for lora_config in loras:
             lora_entry = dict(lora_config)  # 复制一份，避免修改原始数据
-            
+
             # 如果已经有 sha256 字段则保留，否则尝试从缓存读取
             if "sha256" not in lora_entry:
                 lora_name = lora_entry.get("name", "")
@@ -422,11 +624,10 @@ class VisualLoRALoader:
                     cached_sha256 = _load_lora_cached_sha256(lora_name)
                     if cached_sha256:
                         lora_entry["sha256"] = cached_sha256
-            
+
             loras_with_sha256.append(lora_entry)
-        
+
         # 输出完整的LoRA配置JSON（与预设JSON格式一致）
-        # 格式: [{name, strength_model, strength_clip, enabled, sha256?}, ...]
         try:
             preset_json = json.dumps(loras_with_sha256, ensure_ascii=False, indent=2)
         except Exception:
