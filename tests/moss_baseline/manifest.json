@@ -1,0 +1,278 @@
+{
+  "purpose": "MOSS-Image correctness baseline for the Visual LoRA Loader constant/curve/mixed cases, captured before backend changes.",
+  "created_at": "2026-12-05T15:10:36+08:00",
+  "comfyui_version": "0.47.0",
+  "device": "cuda:0 NVIDIA GeForce RTX 4080 SUPER",
+  "workflow": {
+    "tab": "Unsaved Workflow (2)",
+    "positive_prompt": "landscape",
+    "negative_prompt": null,
+    "unet": "moss_image\\moss_image_sft_int8_convrot.safetensors",
+    "clip": "moss_image\\qwen3.5_9b_bf16.safetensors",
+    "clip_type": "moss_image",
+    "vae": "moss_image\\flux2-vae.safetensors",
+    "seed": 1,
+    "steps": 20,
+    "denoise": 1,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "width": 1024,
+    "height": 1024,
+    "batch_size": 1
+  },
+  "nodes": {
+    "visual_lora_loader": "6",
+    "psl_luminous": "13",
+    "psl_slateamber": "21",
+    "preview_image": "20"
+  },
+  "excluded_nodes": {
+    "1": "legacy Illustrious VisualLoRALoader branch (feeds PreviewAny only)",
+    "2": "legacy PSL None node (not part of the MOSS output)",
+    "4": "legacy PreviewAny (not part of the MOSS output)"
+  },
+  "baseline_behavior": "Before the backend change, VisualLoRALoader ignores strength_schedule. Curve-only and mixed cases therefore use the two PSLLoRAStepSchedule nodes (luminous-sketch linear 0->1, slateamber cosine 0->1) to represent curve LoRAs. The curve case is a reference for the future VisualLoRALoader curve implementation.",
+  "clip_note": "The VisualLoRALoader clip input is not connected in this workflow, so its strength_clip is forced to 0 by the backend. Both PSL nodes modify MODEL only. Future curve-mode LoRAs must remain model-only (or set C=0) to match these baselines.",
+  "prompt_note": "The connected CLIPTextEncode text is 'landscape'. The large prompt node visible on the canvas is not part of the API prompt for these runs.",
+  "curve_definitions": {
+    "luminous": {
+      "lora_name": "moss_image\\style\\luminous-sketch-moss-image-base-epoch-11.safetensors",
+      "start_strength": 0,
+      "end_strength": 1,
+      "curve": "linear",
+      "points": 20,
+      "strength_list": "",
+      "precision": "bf16"
+    },
+    "slateamber": {
+      "lora_name": "moss_image\\style\\slateamber_moss_v1.safetensors",
+      "start_strength": 0,
+      "end_strength": 1,
+      "curve": "cosine",
+      "points": 20,
+      "strength_list": "",
+      "precision": "bf16"
+    }
+  },
+  "cases": {
+    "constant_only": {
+      "description": "VisualLoRALoader applies the two constant LoRAs; both PSL curve nodes are None.",
+      "visual_loader": {
+        "entries": [
+          {
+            "strength_model": 0.5,
+            "strength_clip": 1,
+            "enabled": true,
+            "name": "moss_image/style/Mrpopo moss realism further.safetensors"
+          },
+          {
+            "strength_model": 0.5,
+            "strength_clip": 1,
+            "enabled": true,
+            "name": "moss_image/style/Emberveil Gothic.safetensors"
+          },
+          {
+            "strength_model": 1,
+            "strength_clip": 1,
+            "enabled": false,
+            "name": "moss_image/style/luminous-sketch-moss-image-base-epoch-11.safetensors"
+          },
+          {
+            "strength_model": 1,
+            "strength_clip": 1,
+            "enabled": false,
+            "name": "moss_image/style/slateamber_moss_v1.safetensors"
+          }
+        ],
+        "lora_data": "[{\"strength_model\":0.5,\"strength_clip\":1,\"enabled\":true,\"name\":\"moss_image/style/Mrpopo moss realism further.safetensors\"},{\"strength_model\":0.5,\"strength_clip\":1,\"enabled\":true,\"name\":\"moss_image/style/Emberveil Gothic.safetensors\"},{\"strength_model\":1,\"strength_clip\":1,\"enabled\":false,\"name\":\"moss_image/style/luminous-sketch-moss-image-base-epoch-11.safetensors\"},{\"strength_model\":1,\"strength_clip\":1,\"enabled\":false,\"name\":\"moss_image/style/slateamber_moss_v1.safetensors\"}]"
+      },
+      "psl": {
+        "13": {
+          "lora_name": "None"
+        },
+        "21": {
+          "lora_name": "None"
+        }
+      }
+    },
+    "curve_only": {
+      "description": "VisualLoRALoader has all four entries disabled; both PSL curve nodes apply their LoRAs with schedules.",
+      "visual_loader": {
+        "entries": [
+          {
+            "strength_model": 0.5,
+            "strength_clip": 1,
+            "enabled": false,
+            "name": "moss_image/style/Mrpopo moss realism further.safetensors"
+          },
+          {
+            "strength_model": 0.5,
+            "strength_clip": 1,
+            "enabled": false,
+            "name": "moss_image/style/Emberveil Gothic.safetensors"
+          },
+          {
+            "strength_model": 1,
+            "strength_clip": 1,
+            "enabled": false,
+            "name": "moss_image/style/luminous-sketch-moss-image-base-epoch-11.safetensors"
+          },
+          {
+            "strength_model": 1,
+            "strength_clip": 1,
+            "enabled": false,
+            "name": "moss_image/style/slateamber_moss_v1.safetensors"
+          }
+        ],
+        "lora_data": "[{\"strength_model\":0.5,\"strength_clip\":1,\"enabled\":false,\"name\":\"moss_image/style/Mrpopo moss realism further.safetensors\"},{\"strength_model\":0.5,\"strength_clip\":1,\"enabled\":false,\"name\":\"moss_image/style/Emberveil Gothic.safetensors\"},{\"strength_model\":1,\"strength_clip\":1,\"enabled\":false,\"name\":\"moss_image/style/luminous-sketch-moss-image-base-epoch-11.safetensors\"},{\"strength_model\":1,\"strength_clip\":1,\"enabled\":false,\"name\":\"moss_image/style/slateamber_moss_v1.safetensors\"}]"
+      },
+      "psl": {
+        "13": {
+          "lora_name": "moss_image\\style\\luminous-sketch-moss-image-base-epoch-11.safetensors",
+          "start_strength": 0,
+          "end_strength": 1,
+          "curve": "linear",
+          "points": 20,
+          "strength_list": "",
+          "precision": "bf16"
+        },
+        "21": {
+          "lora_name": "moss_image\\style\\slateamber_moss_v1.safetensors",
+          "start_strength": 0,
+          "end_strength": 1,
+          "curve": "cosine",
+          "points": 20,
+          "strength_list": "",
+          "precision": "bf16"
+        }
+      }
+    },
+    "mixed": {
+      "description": "VisualLoRALoader applies the two constant LoRAs; both PSL curve nodes apply their LoRAs with schedules.",
+      "visual_loader": {
+        "entries": [
+          {
+            "strength_model": 0.5,
+            "strength_clip": 1,
+            "enabled": true,
+            "name": "moss_image/style/Mrpopo moss realism further.safetensors"
+          },
+          {
+            "strength_model": 0.5,
+            "strength_clip": 1,
+            "enabled": true,
+            "name": "moss_image/style/Emberveil Gothic.safetensors"
+          },
+          {
+            "strength_model": 1,
+            "strength_clip": 1,
+            "enabled": false,
+            "name": "moss_image/style/luminous-sketch-moss-image-base-epoch-11.safetensors"
+          },
+          {
+            "strength_model": 1,
+            "strength_clip": 1,
+            "enabled": false,
+            "name": "moss_image/style/slateamber_moss_v1.safetensors"
+          }
+        ],
+        "lora_data": "[{\"strength_model\":0.5,\"strength_clip\":1,\"enabled\":true,\"name\":\"moss_image/style/Mrpopo moss realism further.safetensors\"},{\"strength_model\":0.5,\"strength_clip\":1,\"enabled\":true,\"name\":\"moss_image/style/Emberveil Gothic.safetensors\"},{\"strength_model\":1,\"strength_clip\":1,\"enabled\":false,\"name\":\"moss_image/style/luminous-sketch-moss-image-base-epoch-11.safetensors\"},{\"strength_model\":1,\"strength_clip\":1,\"enabled\":false,\"name\":\"moss_image/style/slateamber_moss_v1.safetensors\"}]"
+      },
+      "psl": {
+        "13": {
+          "lora_name": "moss_image\\style\\luminous-sketch-moss-image-base-epoch-11.safetensors",
+          "start_strength": 0,
+          "end_strength": 1,
+          "curve": "linear",
+          "points": 20,
+          "strength_list": "",
+          "precision": "bf16"
+        },
+        "21": {
+          "lora_name": "moss_image\\style\\slateamber_moss_v1.safetensors",
+          "start_strength": 0,
+          "end_strength": 1,
+          "curve": "cosine",
+          "points": 20,
+          "strength_list": "",
+          "precision": "bf16"
+        }
+      }
+    }
+  },
+  "runs": {
+    "constant_only": {
+      "prompt_id": "fe23fdfa-391d-4ef9-adff-9567f03e7410",
+      "image": {
+        "file": "constant_only.png",
+        "format": "PNG",
+        "width": 1024,
+        "height": 1024,
+        "mode": "RGB",
+        "file_sha256": "f8ab13225cbe5b1b1b929cd2c6e1772d817090f9c9a556de54d3371ca08f9a08",
+        "pixel_sha256": "3676c215ccfc664bc1494d8e34d36b61e5b73a7432ee08cf7df3de2356db0d7e"
+      }
+    },
+    "curve_only": {
+      "prompt_id": "38719ecf-0f17-44e5-86b5-246f9a899405",
+      "image": {
+        "file": "curve_only.png",
+        "format": "PNG",
+        "width": 1024,
+        "height": 1024,
+        "mode": "RGB",
+        "file_sha256": "86133a6bc4c80e9dd1555d9cb367d7a495e1b90a5b7700712fb665dd669f1e21",
+        "pixel_sha256": "1ce4393b9f28824682547cfa77ca3109bf6431c795343531ead1556f7d59b649"
+      }
+    },
+    "mixed": {
+      "prompt_id": "2e2b6f64-54d7-4675-bb7c-cf159e6c1e49",
+      "image": {
+        "file": "mixed.png",
+        "format": "PNG",
+        "width": 1024,
+        "height": 1024,
+        "mode": "RGB",
+        "file_sha256": "5bd76968851bd6c109d430128e3b7c314d3e9a7a9216333aba2dc0bd946aaf0d",
+        "pixel_sha256": "a7e0f6703b98fee92708f6851b709bd550b454b88b767b051b1360123e1d91e1"
+      }
+    }
+  },
+  "pairwise_pixel_diff": {
+    "constant_only__vs__curve_only": {
+      "exact_equal": false,
+      "mean_abs_diff": 26.209908,
+      "max_abs_diff": 227,
+      "different_channel_values_pct": 96.928215
+    },
+    "constant_only__vs__mixed": {
+      "exact_equal": false,
+      "mean_abs_diff": 8.330036,
+      "max_abs_diff": 202,
+      "different_channel_values_pct": 97.075208
+    },
+    "curve_only__vs__mixed": {
+      "exact_equal": false,
+      "mean_abs_diff": 24.587868,
+      "max_abs_diff": 227,
+      "different_channel_values_pct": 97.834937
+    }
+  },
+  "comparison": {
+    "criterion": "Pixel-exact match of RGB pixels (1024x1024). Use pixel_sha256; PNG metadata/file hashes will differ across runs.",
+    "tool": "tests/moss_baseline/compare_pixels.py"
+  },
+  "capture_method": "Queued through /prompt API; PreviewImage node 20; images fetched from /view?type=temp and stored as PNG. Each baseline PNG contains ComfyUI 'prompt' and 'workflow' metadata chunks.",
+  "future_test_plan": {
+    "condition": "After the VisualLoRALoader backend supports strength_schedule, bypass/None the PSL nodes and use the VisualLoRALoader for all LoRAs.",
+    "constant_only": "VisualLoRALoader entries 0-1 enabled at fixed M=0.5; entries 2-3 disabled; PSL 13/21 None.",
+    "curve_only": "VisualLoRALoader entries 0-1 disabled; entries 2-3 enabled with the recorded curve schedules; PSL 13/21 None. The clip input stays disconnected (model-only).",
+    "mixed": "VisualLoRALoader entries 0-1 enabled at fixed M=0.5; entries 2-3 enabled with the recorded curve schedules; PSL 13/21 None. The clip input stays disconnected (model-only).",
+    "must_keep": [
+      "Same UNET/CLIP/VAE, positive prompt 'landscape', seed 1, 20 steps, euler/simple, 1024x1024.",
+      "Same LoRA order: Mrpopo, Emberveil, luminous-sketch, slateamber.",
+      "Same curve parameters: luminous linear 0->1 20 points; slateamber cosine 0->1 20 points.",
+      "Same bf16 LoRA compute precision if the future implementation exposes a precision option."
+    ]
+  }
+}
