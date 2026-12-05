@@ -2143,9 +2143,6 @@ app.registerExtension({
                         const curveActive = schedule?.enabled === true;
                         curveBtn.el.style.opacity = curveActive ? "1" : "0.45";
                         curveBtn.el.style.filter = curveActive ? "none" : "grayscale(1)";
-                        curveBtn.el.title = curveActive
-                            ? "曲线模式：点击打开按步强度面板"
-                            : "常值模式：点击切换到曲线模式并编辑曲线";
                         if (!mInputEl) return;
                         mInputEl.style.opacity = curveActive ? "0.45" : "1";
                         mInputEl.style.color = curveActive ? "#7d8798" : COLORS.text;
@@ -2154,9 +2151,6 @@ app.registerExtension({
                             : COLORS.inputBg;
                         mInputEl.style.borderColor = COLORS.border;
                         mInputEl.style.cursor = curveActive ? "pointer" : "text";
-                        mInputEl.title = curveActive
-                            ? "当前为曲线模式，M 强度由曲线决定；点击切回常值模式"
-                            : "常值模式：固定 M 强度（点击曲线入口切换）";
                     };
 
                     const switchToCurveMode = () => {

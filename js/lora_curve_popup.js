@@ -31,7 +31,7 @@ const MAX_POINTS = 200;
 
 // 构建标记：刷新页面后可在控制台确认模块确实重新加载（排查前端缓存用）
 if (typeof window !== "undefined") {
-    window.__NAIBA_LORA_CURVE_BUILD__ = "2026-12-05.3";
+    window.__NAIBA_LORA_CURVE_BUILD__ = "2026-12-05.4";
 }
 
 export const CURVE_OPTIONS = [
@@ -509,8 +509,7 @@ export function createCurveEntryButton(schedule, fallbackStrength = 1, options =
         const resolved = resolveSchedule(current);
         button.style.borderColor = enabled ? "#4a6f9f" : "#2a3a5c";
         button.style.background = enabled ? "rgba(78, 163, 232, 0.12)" : "#0f1729";
-        button.title = describeSchedule(current, fallbackStrength);
-        button.setAttribute("aria-label", button.title);
+        button.setAttribute("aria-label", describeSchedule(current, fallbackStrength));
         if (resolved.error) {
             button.style.borderColor = "#8a4a4a";
         }
@@ -532,18 +531,17 @@ export function createCurveEntryButton(schedule, fallbackStrength = 1, options =
 /*  弹窗                                                               */
 /* ------------------------------------------------------------------ */
 
-function makeField(labelText, control, title) {
+function makeField(labelText, control) {
     const field = document.createElement("div");
     field.className = "naiba-lsc-field";
     const label = document.createElement("span");
     label.className = "naiba-lsc-label";
     label.textContent = labelText;
-    if (title) label.title = title;
     field.append(label, control);
     return field;
 }
 
-function makeNumberInput({ value, min, max, step, title }) {
+function makeNumberInput({ value, min, max, step }) {
     const input = document.createElement("input");
     input.type = "number";
     input.className = "naiba-lsc-input";
@@ -551,16 +549,14 @@ function makeNumberInput({ value, min, max, step, title }) {
     input.min = String(min);
     input.max = String(max);
     input.step = String(step);
-    if (title) input.title = title;
     return input;
 }
 
-function makeButton(label, className, title) {
+function makeButton(label, className) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `naiba-lsc-btn ${className}`.trim();
     button.textContent = label;
-    if (title) button.title = title;
     // 避免按钮上的指针/滚轮事件继续传给画布或其他节点 UI
     for (const eventName of [
         "pointerdown",
@@ -658,14 +654,12 @@ export function openLoraCurvePopup({
     const subtitle = document.createElement("div");
     subtitle.className = "naiba-lsc-sub";
     subtitle.textContent = loraName || "（未命名 LoRA）";
-    subtitle.title = loraName || "";
     heading.append(title, subtitle);
 
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "naiba-lsc-close";
     closeBtn.textContent = "\u2715";
-    closeBtn.title = "关闭（Esc）";
     closeBtn.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -688,18 +682,15 @@ export function openLoraCurvePopup({
         min: MIN_STRENGTH,
         max: MAX_STRENGTH,
         step: 0.05,
-        title: "曲线第一个点的强度（手动列表非空时仅用于参考曲线）；滚轮步长 0.05",
     });
     const endInput = makeNumberInput({
         value: trimNumber(state.end_strength),
         min: MIN_STRENGTH,
         max: MAX_STRENGTH,
         step: 0.05,
-        title: "曲线最后一个点的强度（手动列表非空时仅用于参考曲线）；滚轮步长 0.05",
     });
     const curveSelect = document.createElement("select");
     curveSelect.className = "naiba-lsc-input";
-    curveSelect.title = "单调曲线：从开始强度平滑过渡到结束强度，开始强度可以大于结束强度";
     for (const [value, label] of CURVE_OPTIONS) {
         const option = document.createElement("option");
         option.value = value;
@@ -712,14 +703,12 @@ export function openLoraCurvePopup({
         min: MIN_POINTS,
         max: MAX_POINTS,
         step: 1,
-        title: "曲线生成多少个强度点；手动列表非空时它只影响虚线参考曲线",
     });
     const listInput = document.createElement("input");
     listInput.type = "text";
     listInput.className = "naiba-lsc-input";
     listInput.value = state.strength_list;
     listInput.placeholder = "留空=按曲线生成；也可填 1.0, 0.8, 0.5";
-    listInput.title = "手动强度列表，逗号/空格/换行分隔；非空时优先于开始/结束强度和曲线";
 
     const row1 = document.createElement("div");
     row1.className = "naiba-lsc-row";
@@ -740,7 +729,6 @@ export function openLoraCurvePopup({
     const listLabel = document.createElement("span");
     listLabel.className = "naiba-lsc-label";
     listLabel.textContent = "强度列表";
-    listLabel.title = "手动强度列表；拖动下方圆点会实时写回这里";
     listRow.append(listLabel, listInput);
 
     /* ---------- 图表区 ---------- */
@@ -748,13 +736,12 @@ export function openLoraCurvePopup({
     chartBar.className = "naiba-lsc-chartbar";
     const statusEl = document.createElement("span");
     statusEl.className = "naiba-lsc-status";
-    const generateBtn = makeButton("曲线生成", "primary", "按开始/结束强度、曲线和点数生成列表，写入强度列表");
-    const clearBtn = makeButton("清空", "danger", "清空强度列表，改为按曲线自动生成");
+    const generateBtn = makeButton("曲线生成", "primary");
+    const clearBtn = makeButton("清空", "danger");
     chartBar.append(statusEl, generateBtn, clearBtn);
 
     const canvas = document.createElement("canvas");
     canvas.className = "naiba-lsc-canvas";
-    canvas.title = "悬浮显示点序号与强度；拖动圆点或滚轮（±0.05）调整强度";
     const ctx = canvas.getContext("2d");
 
     const hint = document.createElement("div");
@@ -969,7 +956,6 @@ export function openLoraCurvePopup({
         if (resolved.error) {
             statusEl.textContent = `强度列表解析失败：${resolved.error}`;
             statusEl.style.color = "#e07a7a";
-            statusEl.title = "强度列表只能包含数字，用逗号/空格/换行分隔";
             return;
         }
 
@@ -1053,17 +1039,12 @@ export function openLoraCurvePopup({
                 ? `未启用 · 手动 ${resolved.values.length} 点`
                 : `未启用 · ${CURVE_LABELS[state.curve] || state.curve} ${resolved.values.length} 点`;
             statusEl.style.color = "#7b8798";
-            statusEl.title = "曲线已配置但当前为常值模式；在行内点击曲线入口即可启用";
         } else if (resolved.manual) {
             statusEl.textContent = `手动 · ${resolved.values.length} 点`;
             statusEl.style.color = "#d0a04a";
-            statusEl.title =
-                `强度列表来自手动输入；拖动圆点或滚轮会实时写回。`
-                + `参考曲线是 ${resolved.reference.length} 点，点「清空」恢复自动生成。`;
         } else {
             statusEl.textContent = `${CURVE_LABELS[state.curve] || state.curve} · ${resolved.values.length} 点`;
             statusEl.style.color = "#8ab4d8";
-            statusEl.title = "强度列表为空时按开始/结束强度和曲线生成；拖动圆点或滚轮会写入手动列表";
         }
     }
 
