@@ -8,6 +8,30 @@ import { api } from "../../scripts/api.js";
 import { createPresetsModal, openSavePresetDialog, openResetToPresetDialog, getLoadedPresetName, setLoadedPresetName } from "./naiba_preset_utils.js";
 import { createCurveEntryButton, openLoraCurvePopup, closeLoraCurvePopup, normalizeSchedule } from "./lora_curve_popup.js";
 
+// ========== 灰态 M 输入框：隐藏原生上下箭头 ==========
+// 曲线模式下 M 输入框置灰，原生 number 输入框仍会在悬浮时显示上下箭头，
+// 容易让人误以为可以点按改值。用类名只在该状态下隐藏 spinner。
+const M_CURVE_SPINNER_STYLE_ID = "naiba-visual-lora-mode-styles";
+
+function ensureVisualLoraModeStyles() {
+    if (document.getElementById(M_CURVE_SPINNER_STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = M_CURVE_SPINNER_STYLE_ID;
+    style.textContent = `
+        input.naiba-lora-m-curve::-webkit-inner-spin-button,
+        input.naiba-lora-m-curve::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input.naiba-lora-m-curve {
+            -moz-appearance: textfield;
+        }
+    `;
+    document.head.appendChild(style);
+}
+
+ensureVisualLoraModeStyles();
+
 // ========== 颜色常量 ==========
 const COLORS = {
     modalBg: "#1a1a2e",
@@ -2144,6 +2168,8 @@ app.registerExtension({
                         curveBtn.el.style.opacity = curveActive ? "1" : "0.45";
                         curveBtn.el.style.filter = curveActive ? "none" : "grayscale(1)";
                         if (!mInputEl) return;
+                        // 灰态隐藏原生上下箭头，亮态恢复
+                        mInputEl.classList.toggle("naiba-lora-m-curve", curveActive);
                         mInputEl.style.opacity = curveActive ? "0.45" : "1";
                         mInputEl.style.color = curveActive ? "#7d8798" : COLORS.text;
                         mInputEl.style.background = curveActive

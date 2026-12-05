@@ -31,7 +31,7 @@ const MAX_POINTS = 200;
 
 // 构建标记：刷新页面后可在控制台确认模块确实重新加载（排查前端缓存用）
 if (typeof window !== "undefined") {
-    window.__NAIBA_LORA_CURVE_BUILD__ = "2026-12-05.7";
+    window.__NAIBA_LORA_CURVE_BUILD__ = "2026-12-05.8";
 }
 
 export const CURVE_OPTIONS = [
