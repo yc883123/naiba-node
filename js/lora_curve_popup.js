@@ -31,7 +31,7 @@ const MAX_POINTS = 200;
 
 // 构建标记：刷新页面后可在控制台确认模块确实重新加载（排查前端缓存用）
 if (typeof window !== "undefined") {
-    window.__NAIBA_LORA_CURVE_BUILD__ = "2026-12-05.10";
+    window.__NAIBA_LORA_CURVE_BUILD__ = "2026-12-05.11";
 }
 
 export const CURVE_OPTIONS = [
@@ -66,8 +66,13 @@ function trimNumber(value, digits = 3) {
     return String(rounded);
 }
 
-/** 把任意来源（lora_data / 新建）的调度配置归一化成完整结构。 */
-export function normalizeSchedule(raw, fallbackStrength = 1) {
+/**
+ * 把任意来源（lora_data / 新建）的调度配置归一化成完整结构。
+ * @param {object} raw 原始调度配置
+ * @param {number} fallbackStrength 缺省开始/结束强度
+ * @param {number} fallbackPoints 缺省点数（用于首次打开的默认值）
+ */
+export function normalizeSchedule(raw, fallbackStrength = 1, fallbackPoints = 20) {
     const fallback = clamp(toFiniteNumber(fallbackStrength, 1), MIN_STRENGTH, MAX_STRENGTH);
     const source = raw && typeof raw === "object" ? raw : {};
     const start = clamp(
@@ -82,7 +87,7 @@ export function normalizeSchedule(raw, fallbackStrength = 1) {
     );
     const curve = CURVE_LABELS[source.curve] ? source.curve : "linear";
     const points = Math.round(
-        clamp(toFiniteNumber(source.points, 20), MIN_POINTS, MAX_POINTS)
+        clamp(toFiniteNumber(source.points, fallbackPoints), MIN_POINTS, MAX_POINTS)
     );
     return {
         enabled: source.enabled === true,

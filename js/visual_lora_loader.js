@@ -8,6 +8,9 @@ import { api } from "../../scripts/api.js";
 import { createPresetsModal, openSavePresetDialog, openResetToPresetDialog, getLoadedPresetName, setLoadedPresetName } from "./naiba_preset_utils.js";
 import { createCurveEntryButton, openLoraCurvePopup, closeLoraCurvePopup, normalizeSchedule, resizeStrengthList } from "./lora_curve_popup.js";
 
+// 当前节点「首次打开曲线面板」的点数默认值；存 node.properties，随工作流保存。
+const FIRST_OPEN_POINTS_PROP = "naiba_visual_lora_first_points";
+
 // ========== 灰态 M 输入框：隐藏原生上下箭头 ==========
 // 曲线模式下 M 输入框置灰，原生 number 输入框仍会在悬浮时显示上下箭头，
 // 容易让人误以为可以点按改值。用类名只在该状态下隐藏 spinner。
@@ -2163,8 +2166,19 @@ app.registerExtension({
                     );
                     if (mInputEl) mWrap.insertBefore(curveBtn.el, mInputEl);
 
+                    const readFirstOpenPoints = () => {
+                        const raw = node.properties?.[FIRST_OPEN_POINTS_PROP];
+                        const value = Number(raw);
+                        return Number.isFinite(value)
+                            ? Math.min(200, Math.max(2, Math.round(value)))
+                            : 20;
+                    };
                     const normalizeRowSchedule = () =>
-                        normalizeSchedule(lora.strength_schedule, lora.strength_model ?? 1.0);
+                        normalizeSchedule(
+                            lora.strength_schedule,
+                            lora.strength_model ?? 1.0,
+                            readFirstOpenPoints()
+                        );
 
                     const applyModeUI = (schedule) => {
                         const curveActive = schedule?.enabled === true;
@@ -2228,28 +2242,28 @@ app.registerExtension({
                             onSyncPoints: (points) => {
                                 const target = Math.round(Number(points));
                                 if (!Number.isFinite(target)) return 0;
+
+                                // 记录「首次打开面板时的点数」：同步后新增的 LoRA 还没有
+                                // strength_schedule，首次打开时用它作为 points 的默认值。
+                                node.properties = node.properties || {};
+                                const previousFirstOpenPoints =
+                                    node.properties[FIRST_OPEN_POINTS_PROP];
+                                node.properties[FIRST_OPEN_POINTS_PROP] = target;
+
+                                let otherCount = 0;
                                 let touched = 0;
                                 // 只遍历本节点闭包里的 loraData，范围不会跨出当前节点
                                 for (let i = 0; i < loraData.length; i += 1) {
                                     if (i === index) continue;
                                     const item = loraData[i];
                                     if (!item || typeof item !== "object") continue;
-                                    let otherSchedule = item.strength_schedule;
+                                    otherCount += 1;
+
+                                    const otherSchedule = item.strength_schedule;
                                     if (!otherSchedule || typeof otherSchedule !== "object") {
-                                        // 未配置曲线的行也写一份未启用的调度：
-                                        // 这样它首次打开面板时会直接沿用同步过来的点数
-                                        otherSchedule = normalizeSchedule(
-                                            {
-                                                enabled: false,
-                                                start_strength: item.strength_model ?? 1.0,
-                                                end_strength: item.strength_model ?? 1.0,
-                                                curve: "linear",
-                                                points: target,
-                                                strength_list: "",
-                                            },
-                                            item.strength_model ?? 1.0
-                                        );
-                                        item.strength_schedule = otherSchedule;
+                                        // 未配置曲线的行不写入调度，首次打开面板时由
+                                        // 节点级默认点数补入，避免给未使用曲线的行塞数据
+                                        continue;
                                     }
 
                                     otherSchedule.points = target;
@@ -2269,10 +2283,16 @@ app.registerExtension({
                                     rowControls.get(i)?.updateChip(otherSchedule);
                                     touched += 1;
                                 }
+
                                 if (touched > 0) {
                                     commitLoraData(loraData, false);
                                 }
-                                return touched;
+                                if (previousFirstOpenPoints !== target) {
+                                    // 只改了节点属性、没有改 lora_data 时也要让工作流记住它
+                                    node.graph?.change?.();
+                                    node.setDirtyCanvas?.(true, true);
+                                }
+                                return otherCount;
                             },
                         });
                     });
