@@ -2200,7 +2200,22 @@ app.registerExtension({
                     });
 
                     if (mInputEl) {
-                        // focus 覆盖鼠标点击与键盘 Tab 两条路径：进入常值模式后才可编辑
+                        // 曲线模式下（输入框置灰）的第一次点击只负责切到常值模式：
+                        // 拦掉 mousedown 默认行为，避免同一次点击顺带聚焦、选中或
+                        // 触发原生 number 输入框的上下箭头步进，从而误改数值。
+                        mInputEl.addEventListener("mousedown", (event) => {
+                            if (lora.strength_schedule?.enabled !== true) return;
+                            event.preventDefault();
+                            event.stopImmediatePropagation();
+                            switchToConstantMode();
+                        }, true);
+                        // 灰态下滚轮也不应改值；亮态交还给 mkNum 既有的 0.1 步进
+                        mInputEl.addEventListener("wheel", (event) => {
+                            if (lora.strength_schedule?.enabled !== true) return;
+                            event.preventDefault();
+                            event.stopImmediatePropagation();
+                        }, { capture: true, passive: false });
+                        // focus 覆盖键盘 Tab 路径；鼠标点击时上面的 mousedown 已拦截
                         mInputEl.addEventListener("focus", switchToConstantMode);
                         mInputEl.addEventListener("click", switchToConstantMode);
                     }
