@@ -2233,8 +2233,24 @@ app.registerExtension({
                                 for (let i = 0; i < loraData.length; i += 1) {
                                     if (i === index) continue;
                                     const item = loraData[i];
-                                    const otherSchedule = item?.strength_schedule;
-                                    if (!otherSchedule || typeof otherSchedule !== "object") continue;
+                                    if (!item || typeof item !== "object") continue;
+                                    let otherSchedule = item.strength_schedule;
+                                    if (!otherSchedule || typeof otherSchedule !== "object") {
+                                        // 未配置曲线的行也写一份未启用的调度：
+                                        // 这样它首次打开面板时会直接沿用同步过来的点数
+                                        otherSchedule = normalizeSchedule(
+                                            {
+                                                enabled: false,
+                                                start_strength: item.strength_model ?? 1.0,
+                                                end_strength: item.strength_model ?? 1.0,
+                                                curve: "linear",
+                                                points: target,
+                                                strength_list: "",
+                                            },
+                                            item.strength_model ?? 1.0
+                                        );
+                                        item.strength_schedule = otherSchedule;
+                                    }
 
                                     otherSchedule.points = target;
                                     const resized = resizeStrengthList(
