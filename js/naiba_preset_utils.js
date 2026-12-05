@@ -354,6 +354,87 @@ function normLoraPath(name) {
     return String(name || "").replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
 }
 
+// ========== 曲线调度：预设差异展示与重置判据 ==========
+const SCHEDULE_CURVE_LABELS = {
+    linear: "线性",
+    ease_in: "二次加速",
+    ease_out: "二次减速",
+    ease_in_out: "S 曲线",
+    cosine: "余弦",
+};
+
+function parseScheduleList(text) {
+    let raw = String(text || "").trim();
+    if (!raw) return [];
+    if (raw[0] === "[" || raw[0] === "(") raw = raw.slice(1);
+    if (raw && (raw[raw.length - 1] === "]" || raw[raw.length - 1] === ")")) {
+        raw = raw.slice(0, -1);
+    }
+    const tokens = raw.split(/[,;\s，、]+/).filter(Boolean);
+    const values = [];
+    for (const token of tokens) {
+        const value = Number(token);
+        if (!Number.isFinite(value)) return null;
+        values.push(value);
+    }
+    return values;
+}
+
+// 只比较“实际生效”的曲线状态：关掉曲线时存储的参考参数不参与差异。
+function scheduleState(config) {
+    const raw = config && typeof config === "object" ? config.strength_schedule : null;
+    if (!raw || raw.enabled !== true) return { enabled: false };
+    const listText = typeof raw.strength_list === "string" ? raw.strength_list.trim() : "";
+    if (listText) {
+        const values = parseScheduleList(listText);
+        return {
+            enabled: true,
+            manual: true,
+            listKey: values ? `values:${values.join(",")}` : `raw:${listText}`,
+            count: values ? values.length : null,
+        };
+    }
+    return {
+        enabled: true,
+        manual: false,
+        start: Number(raw.start_strength ?? 1),
+        end: Number(raw.end_strength ?? 1),
+        curve: String(raw.curve || "linear"),
+        points: Number(raw.points ?? 20),
+    };
+}
+
+function schedulesEqual(a, b) {
+    const sa = scheduleState(a);
+    const sb = scheduleState(b);
+    if (sa.enabled !== sb.enabled) return false;
+    if (!sa.enabled) return true;
+    if (sa.manual !== sb.manual) return false;
+    if (sa.manual) return sa.listKey === sb.listKey;
+    return sa.start === sb.start
+        && sa.end === sb.end
+        && sa.curve === sb.curve
+        && sa.points === sb.points;
+}
+
+function fmtScheduleNumber(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number.toFixed(2) : "?";
+}
+
+function scheduleSummary(config) {
+    const state = scheduleState(config);
+    if (!state.enabled) return "常值";
+    if (state.manual) {
+        return state.count === null
+            ? "曲线手动列表（无效）"
+            : `曲线手动 ${state.count} 点`;
+    }
+    const curveLabel = SCHEDULE_CURVE_LABELS[state.curve] || state.curve;
+    return `曲线 ${fmtScheduleNumber(state.start)}→${fmtScheduleNumber(state.end)} `
+        + `${curveLabel} ${state.points}点`;
+}
+
 export function diffPresetData(oldData, newData) {
     const oldList = Array.isArray(oldData) ? oldData : [];
     const newList = Array.isArray(newData) ? newData : [];
@@ -378,7 +459,8 @@ export function diffPresetData(oldData, newData) {
         const onOff = (v) => v !== false;
         if ((o.strength_model ?? 1) !== (e.strength_model ?? 1)
             || (o.strength_clip ?? 1) !== (e.strength_clip ?? 1)
-            || onOff(o.enabled) !== onOff(e.enabled)) {
+            || onOff(o.enabled) !== onOff(e.enabled)
+            || !schedulesEqual(o, e)) {
             changed.push({ from: o, to: e });
         }
     }
@@ -410,14 +492,24 @@ export function renderPresetDiff(container, diff, {
             container.appendChild(row);
         };
         for (const entry of diff.added) {
+            const curveExtra = scheduleState(entry).enabled
+                ? `，${scheduleSummary(entry)}`
+                : "";
             mkRow(
                 "+",
-                `${dispName(entry)}（model强度 ${fmtStrength(entry.strength_model)}）`,
+                `${dispName(entry)}（model强度 ${fmtStrength(entry.strength_model)}${curveExtra}）`,
                 "nps-diff-add" + (entry?.enabled !== false ? "" : " off"),
             );
         }
         for (const entry of diff.removed) {
-            mkRow("−", `${dispName(entry)}（model强度 ${fmtStrength(entry.strength_model)}）`, "nps-diff-del");
+            const curveExtra = scheduleState(entry).enabled
+                ? `，${scheduleSummary(entry)}`
+                : "";
+            mkRow(
+                "−",
+                `${dispName(entry)}（model强度 ${fmtStrength(entry.strength_model)}${curveExtra}）`,
+                "nps-diff-del",
+            );
         }
         for (const change of diff.changed) {
             const parts = [];
@@ -429,6 +521,9 @@ export function renderPresetDiff(container, diff, {
             }
             if ((change.from.enabled !== false) !== (change.to.enabled !== false)) {
                 parts.push(change.to.enabled !== false ? "打开" : "关闭");
+            }
+            if (!schedulesEqual(change.from, change.to)) {
+                parts.push(`${scheduleSummary(change.from)} → ${scheduleSummary(change.to)}`);
             }
             mkRow(
                 "~",
