@@ -6,6 +6,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { createPresetsModal, openSavePresetDialog, openResetToPresetDialog, getLoadedPresetName, setLoadedPresetName } from "./naiba_preset_utils.js";
+import { createCurveEntryButton, openLoraCurvePopup, closeLoraCurvePopup } from "./lora_curve_popup.js";
 
 // ========== 颜色常量 ==========
 const COLORS = {
@@ -141,6 +142,8 @@ function createVisualLoraModal(node, loraList) {
         currentModal.focus();
         return;
     }
+    // 全屏选择器会重排节点行，行内曲线面板失去锚点，先关闭
+    closeLoraCurvePopup();
 
     // ========== 创建模态框容器 ==========
     const overlay = document.createElement("div");
@@ -1982,6 +1985,8 @@ app.registerExtension({
             // 更新显示区域的函数 - 可编辑的 M/C 权重与启用开关，写回 lora_data
             const renderDisplayArea = (reloadData = true) => {
                 cancelDrag();
+                // 行会被整体重建，行内曲线面板的锚点即将失效，先关闭避免挂空
+                closeLoraCurvePopup();
                 if (reloadData) loraData = readLoraData();
                 refreshToggleAllLabel();
 
@@ -2110,14 +2115,55 @@ app.registerExtension({
                         return wrap;
                     };
 
-                    row.appendChild(mkNum("M", lora.strength_model ?? 1.0, (v) => {
+                    const mWrap = mkNum("M", lora.strength_model ?? 1.0, (v) => {
                         lora.strength_model = v;
                         commitLoraData(loraData, false);
-                    }));
-                    row.appendChild(mkNum("C", lora.strength_clip ?? 1.0, (v) => {
+                    });
+                    const cWrap = mkNum("C", lora.strength_clip ?? 1.0, (v) => {
                         lora.strength_clip = v;
                         commitLoraData(loraData, false);
-                    }));
+                    });
+
+                    // 按步曲线启用时给固定 M 输入框一个弱提示：实际强度由调度决定
+                    const mInputEl = mWrap.querySelector("input");
+                    const syncScheduleHint = (schedule) => {
+                        if (!mInputEl) return;
+                        const curveEnabled = schedule?.enabled === true;
+                        mInputEl.title = curveEnabled
+                            ? "按步曲线已启用：执行端按采样步变化 M 强度，这里的固定值仅作回退/参考"
+                            : "固定 M 强度（未启用按步曲线时生效）";
+                        mInputEl.style.borderColor = curveEnabled ? "#4a6f9f" : COLORS.border;
+                        mInputEl.style.background = curveEnabled
+                            ? "rgba(78, 163, 232, 0.10)"
+                            : COLORS.inputBg;
+                    };
+                    syncScheduleHint(lora.strength_schedule);
+
+                    // M 左侧的曲线入口：点击打开按步强度面板（数据写入 lora_data.strength_schedule）
+                    const curveBtn = createCurveEntryButton(
+                        lora.strength_schedule,
+                        lora.strength_model ?? 1.0
+                    );
+                    curveBtn.el.addEventListener("click", (event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        openLoraCurvePopup({
+                            anchor: curveBtn.el,
+                            loraName: String(lora.name || "").replace(/\\/g, "/"),
+                            schedule: lora.strength_schedule,
+                            fallbackStrength: lora.strength_model ?? 1.0,
+                            onChange: (nextSchedule) => {
+                                lora.strength_schedule = nextSchedule;
+                                curveBtn.update(nextSchedule);
+                                syncScheduleHint(nextSchedule);
+                                commitLoraData(loraData, false);
+                            },
+                        });
+                    });
+
+                    row.appendChild(curveBtn.el);
+                    row.appendChild(mWrap);
+                    row.appendChild(cWrap);
 
                     // 启用开关（无圆点的高亮 div）
                     const toggle = document.createElement("div");
@@ -2286,6 +2332,7 @@ app.registerExtension({
             const origOnRemoved = node.onRemoved;
             node.onRemoved = function () {
                 cancelDrag();
+                closeLoraCurvePopup();
                 if (layoutFrame !== null) cancelAnimationFrame(layoutFrame);
                 layoutFrame = null;
                 if (initTimer !== null) clearTimeout(initTimer);
