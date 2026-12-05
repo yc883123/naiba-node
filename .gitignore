@@ -9,6 +9,9 @@
 # MOSS-Image 正确性基线图片：显式纳入版本控制
 !tests/moss_baseline/*.png
 
+# 曲线后端对照的临时候选图/结果
+tests/moss_baseline/candidates/
+
 # 忽略备份目录
 backup_before_preset_*/
 

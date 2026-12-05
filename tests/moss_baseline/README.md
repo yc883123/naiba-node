@@ -18,6 +18,17 @@
 每张基线 PNG 自带的 `prompt` / `workflow` 元数据保留了生成时的完整配置，可用
 Pillow 或 ComfyUI 的图片信息面板查看。
 
+## 后端实现后的验证结果（2026-12-05）
+
+- 后端实现提交：`2ebde06`（曲线 LoRA forward 分支 + 多节点合并）；预设差异适配：`88e0da5`。
+- 六种情况全部通过像素级对照（`verification_after_backend.json`）：
+  - `constant_only`、`curve_only`、`mixed`；
+  - 以及把 LoRA 拆到两个串联 Visual LoRA Loader 的 `chained_*` 版本。
+- 常值-only 的 `lora_names` / `preset_json` / `lora_info` / `trigger_words` 与修改前逐字节一致。
+- 曲线 LoRA 的 `lora_info` 已输出 M 列表（如 `M:[0.000, 0.333, 0.667, 1.000]`）。
+- 预设保存/加载能完整保留 `strength_schedule`；预设差异/重置能识别曲线变化，禁用曲线仍按常值处理。
+- 两个曲线 LoRA 在同一节点合并为 168 个模块 hook、123 个 rank 拼接组；两个串联节点也合并成同一组 hook。
+
 ## 生成条件
 
 - 工作流：`Unsaved Workflow (2)`，实际连接的正向提示词是 `landscape`

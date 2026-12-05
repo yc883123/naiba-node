@@ -1,0 +1,89 @@
+{
+  "verified_at": "2026-12-05T15:57:26+08:00",
+  "backend_commit": "2ebde06",
+  "preset_commit": "88e0da5",
+  "comfyui_version": "0.47.0",
+  "device": "cuda:0 NVIDIA GeForce RTX 4080 SUPER",
+  "criterion": "Decoded RGB pixels must match pixel-for-pixel.",
+  "cases": {
+    "constant_only": {
+      "prompt_id": "a283fd9e-4d80-4c23-aed6-1f747c2b2331",
+      "compared_to": "constant_only",
+      "baseline_pixel_sha256": "3676c215ccfc664bc1494d8e34d36b61e5b73a7432ee08cf7df3de2356db0d7e",
+      "final_pixel_sha256": "3676c215ccfc664bc1494d8e34d36b61e5b73a7432ee08cf7df3de2356db0d7e",
+      "exact": true
+    },
+    "curve_only": {
+      "prompt_id": "3053b089-906d-4459-b5b6-8b180199512e",
+      "compared_to": "curve_only",
+      "baseline_pixel_sha256": "1ce4393b9f28824682547cfa77ca3109bf6431c795343531ead1556f7d59b649",
+      "final_pixel_sha256": "1ce4393b9f28824682547cfa77ca3109bf6431c795343531ead1556f7d59b649",
+      "exact": true
+    },
+    "mixed": {
+      "prompt_id": "cab1c729-3fab-4047-be71-d7a4f6f23513",
+      "compared_to": "mixed",
+      "baseline_pixel_sha256": "a7e0f6703b98fee92708f6851b709bd550b454b88b767b051b1360123e1d91e1",
+      "final_pixel_sha256": "a7e0f6703b98fee92708f6851b709bd550b454b88b767b051b1360123e1d91e1",
+      "exact": true
+    },
+    "chained_constant": {
+      "prompt_id": "ca89af3e-18d5-44ba-ac92-6b6dd04f69f0",
+      "compared_to": "constant_only",
+      "baseline_pixel_sha256": "3676c215ccfc664bc1494d8e34d36b61e5b73a7432ee08cf7df3de2356db0d7e",
+      "final_pixel_sha256": "3676c215ccfc664bc1494d8e34d36b61e5b73a7432ee08cf7df3de2356db0d7e",
+      "exact": true
+    },
+    "chained_curve_only": {
+      "prompt_id": "1ced2977-87bd-4a5c-b275-bb66783e8c58",
+      "compared_to": "curve_only",
+      "baseline_pixel_sha256": "1ce4393b9f28824682547cfa77ca3109bf6431c795343531ead1556f7d59b649",
+      "final_pixel_sha256": "1ce4393b9f28824682547cfa77ca3109bf6431c795343531ead1556f7d59b649",
+      "exact": true
+    },
+    "chained_mixed": {
+      "prompt_id": "342197cd-b02a-4b09-a53f-13909f1500e8",
+      "compared_to": "mixed",
+      "baseline_pixel_sha256": "a7e0f6703b98fee92708f6851b709bd550b454b88b767b051b1360123e1d91e1",
+      "final_pixel_sha256": "a7e0f6703b98fee92708f6851b709bd550b454b88b767b051b1360123e1d91e1",
+      "exact": true
+    }
+  },
+  "constant_outputs": {
+    "prechange_prompt_id": "9888064e-759e-4425-8656-f88f79782565",
+    "final_prompt_id": "b0afa41e-25cb-4d8b-8833-b72662a6d662",
+    "lora_names_equal": true,
+    "preset_json_equal": true,
+    "lora_info_equal": true,
+    "trigger_words_equal": true
+  },
+  "curve_info": {
+    "prompt_id": "658f467e-e004-45dc-af69-29ae39d8c5f0",
+    "m_lists_present": true,
+    "example_luminous": "M:[0.000, 0.333, 0.667, 1.000] C:1.00",
+    "example_slateamber": "M:[0.000, 0.250, 0.750, 1.000] C:1.00"
+  },
+  "preset_management": {
+    "schedule_round_trip": true,
+    "curve_only_diff_changed": 1,
+    "disabled_curve_diff_changed": 0,
+    "manual_list_diff_changed": 1,
+    "diff_text": "~ a.safetensors: 常值 → 曲线 0.50→0.20 余弦 12点"
+  },
+  "merge_log": {
+    "two_curve_loras_one_node": {
+      "modules": 168,
+      "adapters": 416,
+      "concat_groups": 123,
+      "individual_branches": 170,
+      "attach_seconds": 0.114
+    },
+    "two_chained_nodes": "upstream 1 + current node 1 = 2 dynamic LoRAs; merged to one hook set"
+  },
+  "notes": [
+    "constant_only and its chained variant are pixel-identical to the pre-change baseline and prechange node outputs.",
+    "curve_only and mixed use VisualLoRALoader curve schedules with the PSL nodes removed; both match the PSL-reference baselines exactly.",
+    "chained_* cases split the same LoRAs across two VisualLoRALoader nodes; chain attachment merges both nodes' dynamic states.",
+    "Preset save/load round-trip preserves strength_schedule; preset diff recognizes effective curve changes and ignores disabled curve configs."
+  ]
+}
