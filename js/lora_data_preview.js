@@ -1039,7 +1039,7 @@ function createLoraDataPreviewModal(node, loraList) {
                 const subFolder = folder === "/" ? `/${item.slice(0, -1)}` : `${folder}/${item.slice(0, -1)}`;
                 loras.push(...getLorasInFolder(subFolder));
             } else {
-                const fullPath = folder === "/" ? item : `${folder}/${item}`;
+                const fullPath = folder === "/" ? item : `${normLoraPath(folder)}/${item}`;
                 loras.push(fullPath);
             }
         });
