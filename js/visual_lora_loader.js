@@ -1012,7 +1012,7 @@ function createVisualLoraModal(node, loraList) {
                 
                 // 使用本地匹配 API 获取预览图
                 // 传递完整的 LoRA 路径（包括子目录），而不是只传文件名
-                const previewUrl = `/naiba/lora/preview?name=${encodeURIComponent(lora)}`;
+                const previewUrl = `/naiba/lora/preview?name=${encodeURIComponent(normalizeSelectionKey(lora))}`;
                 previewImg.src = previewUrl;
                 preview.appendChild(previewImg);
 
@@ -1543,7 +1543,8 @@ app.registerExtension({
         } catch (e) {
             console.warn("[VisualLoraLoader] Cannot fetch Lora list:", e);
         }
-        const normalizeLoraPath = (value) => String(value || "").replace(/\\/g, "/").replace(/^\/+/, "").toLocaleLowerCase();
+        const normalizePreviewName = (value) => String(value || "").replace(/\\/g, "/").replace(/^\/+/, "");
+        const normalizeLoraPath = (value) => normalizePreviewName(value).toLocaleLowerCase();
         const availableLoraPaths = new Set(loraList.map(normalizeLoraPath));
 
         const origOnNodeCreated = nodeType.prototype.onNodeCreated;
@@ -2085,7 +2086,7 @@ app.registerExtension({
                     row.appendChild(name);
 
                     // 添加悬停预览事件
-                    const previewUrl = `/naiba/lora/preview?name=${encodeURIComponent(lora.name || "")}`;
+                    const previewUrl = `/naiba/lora/preview?name=${encodeURIComponent(normalizePreviewName(lora.name))}`;
                     name.addEventListener("mouseenter", (ev) => {
                         if (!isMissing && lora.name && node._previewEnabled !== false) {
                             // 封面浮层显示期间隐藏浏览器原生 title 提示框，避免两者叠加
